@@ -1,0 +1,16 @@
+{
+  "name": "innercloud-webapp",
+  "version": "1.0.0",
+  "description": "InnerCloud - Professional Services Marketplace Platform",
+  "author": "Your Name",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "build": "if-env TYPE=server && (cd server && npm install) || (cd client && npm install)",
+    "server": "node ./server/index.js",
+    "client": "cd client && npm start"
+  },
+  "dependencies": {
+    "if-env": "^1.0.4"
+  }
+}

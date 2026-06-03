@@ -1,0 +1,521 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "darwin-arm64", "windows"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  BUYER
+  FREELANCER
+  ADMIN
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+  PENDING_VERIFICATION
+}
+
+model User {
+  id Int        @id @default(autoincrement())
+  email String  @unique
+  password String 
+  role UserRole @default(BUYER)
+  isSocialLogin Boolean? @default(false)
+  username String? @unique
+  firstName String?
+  lastName String?
+  fullName String?
+  description String?
+  profileImage String?
+  isProfileInfoSet Boolean? @default(false)
+  
+  // Contact Information
+  phone String?
+  country String?
+  city String?
+  timezone String?
+  
+  // Email Verification
+  isEmailVerified Boolean @default(false)
+  emailVerificationToken String?
+  emailVerificationExpires DateTime?
+  
+  // Password Reset
+  resetPasswordToken String?
+  resetPasswordExpires DateTime?
+  
+  // OTP Verification
+  otpCode String?
+  otpExpires DateTime?
+  
+  // Account Status
+  accountStatus AccountStatus @default(PENDING_VERIFICATION)
+  suspendedAt DateTime?
+  suspendedBy Int?
+  suspensionReason String?
+  
+  // Organization Details (for organization buyers)
+  isOrganization Boolean @default(false)
+  organizationName String?
+  organizationDetails String?
+  organizationWebsite String?
+  industry String?
+  companySize String?
+  
+  // Security
+  failedLoginAttempts Int @default(0)
+  lastFailedLogin DateTime?
+  accountLockedUntil DateTime?
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  gigs Gigs[]
+  orders Orders[]
+  reviews Reviews[]
+  messagesSent Message[] @relation("sentMessages")
+  messagesReceived Message[] @relation("receivedMessages")
+  auditLogs AuditLog[]
+  suspendedUsers AuditLog[] @relation("suspendedByAdmin")
+  
+  // Buyer-specific relations
+  jobRequests JobRequest[]
+  disputes Dispute[]
+  revisionsRequested Revision[]
+  
+  // Freelancer-specific relations
+  portfolioItems PortfolioItem[]
+  notifications Notification[]
+  freelancerProfile FreelancerProfile?
+  deliveries Delivery[]
+  disputeResponses DisputeResponse[]
+}
+
+model Gigs {
+  id Int @id @default(autoincrement())
+  title String 
+  description String
+  category String
+  deliveryTime Int
+  revisions Int
+  features String[]
+  price Int
+  shortDesc String
+  createdAt DateTime @default(now())
+  images String[]
+  createdBy User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId Int
+  orders Orders[]
+  reviews Reviews[]
+}
+
+
+model Orders {
+  id Int @id @default(autoincrement())
+  createdAt DateTime @default(now())
+  buyer User @relation(fields: [buyerId],references: [id], onDelete: Cascade)
+  buyerId Int
+  paymentIntent String @unique
+  isCompleted Boolean @default(false)
+  gig Gigs @relation(fields:[gigId],references: [id], onDelete: Cascade)
+  gigId Int
+  price Int
+  messages Message[]
+  
+  // Extended order management
+  status OrderStatus @default(PENDING)
+  freelancerId Int?
+  deliveredAt DateTime?
+  acceptedAt DateTime?
+  cancelledAt DateTime?
+  cancellationReason String?
+  
+  // Relations
+  files OrderFile[]
+  revisions Revision[]
+  dispute Dispute?
+  deliveries Delivery[]
+  reviews Reviews[]
+}
+
+model Reviews {
+  id Int @id @default(autoincrement())
+  createdAt DateTime @default(now())
+  rating Int
+  reviewText String?
+  gig Gigs @relation(fields:[gigId],references: [id], onDelete: Cascade)
+  gigId Int
+  reviewer User @relation(fields: [reviewerId],references: [id], onDelete: Cascade)
+  reviewerId Int
+  order Orders @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderId Int
+}
+
+model Message {
+  id Int @id @default(autoincrement())
+  text String
+  createdAt DateTime @default(now())
+  isRead Boolean @default(false)
+  sender User @relation("sentMessages", fields: [senderId], references: [id], onDelete: Cascade)
+  senderId Int
+  recipient User @relation("receivedMessages", fields: [recipientId], references: [id], onDelete: Cascade)
+  recipientId Int
+  order Orders @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderId Int
+}
+
+enum AuditEventType {
+  USER_REGISTERED
+  USER_LOGIN_SUCCESS
+  USER_LOGIN_FAILED
+  USER_LOGOUT
+  EMAIL_VERIFIED
+  PASSWORD_RESET_REQUESTED
+  PASSWORD_RESET_COMPLETED
+  PASSWORD_CHANGED
+  PROFILE_UPDATED
+  ACCOUNT_SUSPENDED
+  ACCOUNT_REACTIVATED
+  ROLE_CHANGED
+  ADMIN_ACTION
+  OTP_SENT
+  OTP_VERIFIED
+  ACCOUNT_LOCKED
+}
+
+model AuditLog {
+  id Int @id @default(autoincrement())
+  eventType AuditEventType
+  userId Int
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ipAddress String?
+  userAgent String?
+  details String?
+  performedBy Int?
+  performedByUser User? @relation("suspendedByAdmin", fields: [performedBy], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  
+  @@index([userId])
+  @@index([eventType])
+  @@index([createdAt])
+}
+
+// ============ BUYER-SIDE FUNCTIONALITY MODELS ============
+
+enum JobRequestStatus {
+  DRAFT
+  OPEN
+  SHORTLISTING
+  FREELANCER_SELECTED
+  CLOSED
+  CANCELLED
+}
+
+enum OrderStatus {
+  PENDING
+  IN_PROGRESS
+  DELIVERED
+  REVISION_REQUESTED
+  ACCEPTED
+  DISPUTED
+  CANCELLED
+  COMPLETED
+}
+
+enum DisputeStatus {
+  OPEN
+  UNDER_REVIEW
+  RESOLVED
+  CLOSED
+}
+
+enum DisputeCategory {
+  QUALITY_ISSUE
+  DELIVERY_DELAY
+  SCOPE_DISAGREEMENT
+  PAYMENT_ISSUE
+  COMMUNICATION_PROBLEM
+  OTHER
+}
+
+// Job Request Model
+model JobRequest {
+  id Int @id @default(autoincrement())
+  title String
+  description String
+  category String
+  subcategory String?
+  requiredSkills String[]
+  deliverables String
+  timeline Int // in days
+  budgetMin Int
+  budgetMax Int
+  attachments String[] // file paths
+  status JobRequestStatus @default(DRAFT)
+  
+  // Buyer info
+  buyer User @relation(fields: [buyerId], references: [id], onDelete: Cascade)
+  buyerId Int
+  
+  // Shortlisting
+  shortlistedFreelancers Shortlist[]
+  selectedFreelancerId Int?
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  closedAt DateTime?
+  
+  @@index([buyerId])
+  @@index([status])
+}
+
+// Shortlist Model - Top 3 freelancers with AI explanations
+model Shortlist {
+  id Int @id @default(autoincrement())
+  
+  jobRequest JobRequest @relation(fields: [jobRequestId], references: [id], onDelete: Cascade)
+  jobRequestId Int
+  
+  freelancerId Int
+  rank Int // 1, 2, or 3
+  
+  // AI Explainability
+  matchScore Float // 0-100
+  skillsMatch String[] // matching skills
+  experienceMatch String // explanation
+  ratingScore Float?
+  completionRate Float?
+  responseTime String?
+  priceCompetitiveness String?
+  portfolioQuality String?
+  overallExplanation String // why this freelancer is recommended
+  
+  createdAt DateTime @default(now())
+  
+  @@unique([jobRequestId, freelancerId])
+  @@index([jobRequestId])
+}
+
+// Order File Model - for file uploads/downloads in workspace
+model OrderFile {
+  id Int @id @default(autoincrement())
+  order Orders @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderId Int
+  
+  fileName String
+  filePath String
+  fileSize Int
+  fileType String
+  uploadedBy Int // userId
+  uploadedAt DateTime @default(now())
+  
+  isDeliverable Boolean @default(false) // final delivery files
+  
+  @@index([orderId])
+}
+
+// Revision Model
+model Revision {
+  id Int @id @default(autoincrement())
+  order Orders @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderId Int
+  
+  requestedBy User @relation(fields: [buyerId], references: [id], onDelete: Cascade)
+  buyerId Int
+  
+  reason String
+  description String
+  status String @default("PENDING") // PENDING, IN_PROGRESS, COMPLETED
+  
+  createdAt DateTime @default(now())
+  completedAt DateTime?
+  
+  @@index([orderId])
+}
+
+// Dispute Model
+model Dispute {
+  id Int @id @default(autoincrement())
+  order Orders @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderId Int @unique
+  
+  raisedBy User @relation(fields: [buyerId], references: [id], onDelete: Cascade)
+  buyerId Int
+  
+  category DisputeCategory
+  description String
+  evidenceFiles String[] // file paths
+  
+  status DisputeStatus @default(OPEN)
+  resolution String?
+  resolvedBy Int? // admin user id
+  resolvedAt DateTime?
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relations
+  responses DisputeResponse[]
+  
+  @@index([orderId])
+  @@index([status])
+}
+
+// ============ FREELANCER-SIDE FUNCTIONALITY MODELS ============
+
+enum NotificationType {
+  SHORTLIST_ADDED
+  ORDER_RECEIVED
+  REVISION_REQUESTED
+  DISPUTE_OPENED
+  PAYMENT_RECEIVED
+  REVIEW_RECEIVED
+  MESSAGE_RECEIVED
+  PORTFOLIO_VERIFIED
+  PORTFOLIO_REJECTED
+  JOB_REQUEST
+}
+
+enum PortfolioVerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+// Freelancer Profile Model
+model FreelancerProfile {
+  id Int @id @default(autoincrement())
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId Int @unique
+  
+  // Profile Information
+  title String? // Professional title e.g., "Full Stack Developer"
+  bio String?
+  skills String[]
+  languages String[] // e.g., ["English", "Spanish"]
+  hourlyRate Int?
+  availability String @default("AVAILABLE") // AVAILABLE, BUSY, NOT_AVAILABLE
+  
+  // Portfolio Completion
+  isPortfolioComplete Boolean @default(false)
+  portfolioCompletionPercentage Int @default(0)
+  
+  // Stats (calculated fields)
+  totalEarnings Int @default(0)
+  totalOrders Int @default(0)
+  completedOrders Int @default(0)
+  averageRating Float @default(0)
+  responseTime Int? // in hours
+  
+  // Preferences
+  notificationsEnabled Boolean @default(true)
+  emailNotifications Boolean @default(true)
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@index([userId])
+}
+
+// Portfolio Item Model
+model PortfolioItem {
+  id Int @id @default(autoincrement())
+  freelancer User @relation(fields: [freelancerId], references: [id], onDelete: Cascade)
+  freelancerId Int
+  
+  title String
+  description String
+  category String
+  tags String[] // skills and tools used
+  
+  // Media
+  images String[] // image file paths
+  videos String[] // video file paths
+  files String[] // document file paths
+  
+  // Project Details
+  projectUrl String?
+  clientName String?
+  completionDate DateTime?
+  
+  // Verification
+  verificationStatus PortfolioVerificationStatus @default(PENDING)
+  verifiedAt DateTime?
+  rejectionReason String?
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@index([freelancerId])
+  @@index([verificationStatus])
+}
+
+// Notification Model
+model Notification {
+  id Int @id @default(autoincrement())
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId Int
+  
+  type NotificationType
+  title String
+  message String
+  
+  // Reference IDs for navigation
+  referenceId Int? // orderId, jobRequestId, etc.
+  referenceType String? // "ORDER", "JOB_REQUEST", "DISPUTE", etc.
+  
+  isRead Boolean @default(false)
+  readAt DateTime?
+  
+  createdAt DateTime @default(now())
+  
+  @@index([userId])
+  @@index([isRead])
+}
+
+// Delivery Model - for versioned file submissions
+model Delivery {
+  id Int @id @default(autoincrement())
+  order Orders @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderId Int
+  
+  freelancer User @relation(fields: [freelancerId], references: [id], onDelete: Cascade)
+  freelancerId Int
+  
+  version Int @default(1)
+  files String[] // file paths
+  notes String?
+  
+  isRevision Boolean @default(false)
+  revisionId Int?
+  
+  createdAt DateTime @default(now())
+  
+  @@index([orderId])
+  @@index([freelancerId])
+}
+
+// Dispute Response Model
+model DisputeResponse {
+  id Int @id @default(autoincrement())
+  dispute Dispute @relation(fields: [disputeId], references: [id], onDelete: Cascade)
+  disputeId Int
+  
+  respondent User @relation(fields: [respondentId], references: [id], onDelete: Cascade)
+  respondentId Int
+  
+  response String
+  evidenceFiles String[]
+  
+  createdAt DateTime @default(now())
+  
+  @@index([disputeId])
+}
