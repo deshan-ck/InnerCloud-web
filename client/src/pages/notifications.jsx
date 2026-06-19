@@ -25,7 +25,7 @@ import {
 
 function NotificationsDashboard() {
   const router = useRouter();
-  const [{ userInfo }] = useStateProvider();
+  const [{ userInfo, isSeller }] = useStateProvider();
   
   const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -125,10 +125,10 @@ function NotificationsDashboard() {
           router.push(`/job-request/${refId}`);
           break;
         case "ORDER":
-          router.push(`/seller/orders`);
+          router.push(`/buyer/orders/${refId}`);
           break;
         case "DISPUTE":
-          router.push(`/disputes/${refId}`);
+          router.push(isSeller ? `/seller/disputes/${refId}` : `/buyer/disputes/${refId}`);
           break;
         case "PORTFOLIO":
           router.push(`/seller/portfolio`);
@@ -276,13 +276,15 @@ function NotificationsDashboard() {
               <div
                 key={n.id}
                 onClick={() => handleNotificationClick(n)}
-                className={`group bg-white hover:bg-orange-50/20 border rounded-2xl p-5 shadow-sm hover:shadow transition-all duration-200 cursor-pointer flex items-start gap-4 relative overflow-hidden ${
-                  !n.isRead ? "border-orange-150 ring-1 ring-orange-100/50" : "border-gray-100"
+                className={`group border rounded-2xl p-5 shadow-sm hover:shadow transition-all duration-200 cursor-pointer flex items-start gap-4 relative overflow-hidden ${
+                  !n.isRead 
+                    ? "bg-gradient-to-r from-orange-50/40 via-orange-50/20 to-white hover:from-orange-50/60 hover:via-orange-50/30 hover:to-white border-orange-200 ring-1 ring-orange-100/30" 
+                    : "bg-white hover:bg-gray-50/40 border-gray-100"
                 }`}
               >
                 {/* Unread Left Ribbon */}
                 {!n.isRead && (
-                  <div className="absolute left-0 top-0 bottom-0 w-1.5 bg-[#F97316]" />
+                  <div className="absolute left-0 top-0 bottom-0 w-2 bg-gradient-to-b from-[#F97316] to-amber-500" />
                 )}
 
                 {/* Left: Dynamic Type Icon */}
@@ -293,14 +295,28 @@ function NotificationsDashboard() {
                 {/* Center: Title & Description */}
                 <div className="flex-1 min-w-0">
                   <div className="flex flex-wrap items-baseline justify-between gap-x-2 mb-1">
-                    <h3 className="text-sm font-bold text-gray-900 leading-snug">
+                    <h3 className={`text-sm leading-snug flex items-center gap-2 ${
+                      !n.isRead ? "font-bold text-gray-950" : "font-medium text-gray-500"
+                    }`}>
+                      {!n.isRead && (
+                        <span className="flex-shrink-0 w-2 h-2 rounded-full bg-[#F97316] shadow-[0_0_6px_rgba(249,115,22,0.6)]" title="Unread" />
+                      )}
                       {n.title}
                     </h3>
-                    <span className="text-[11px] text-gray-400 font-semibold">
-                      {formatDate(n.createdAt)}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      {!n.isRead && (
+                        <span className="bg-orange-50 text-[#F97316] text-[10px] font-bold px-1.5 py-0.5 rounded border border-orange-100">
+                          New
+                        </span>
+                      )}
+                      <span className="text-[11px] text-gray-400 font-semibold">
+                        {formatDate(n.createdAt)}
+                      </span>
+                    </div>
                   </div>
-                  <p className="text-gray-600 text-xs sm:text-sm leading-relaxed pr-6">
+                  <p className={`text-xs sm:text-sm leading-relaxed pr-6 ${
+                    !n.isRead ? "text-gray-800 font-medium" : "text-gray-400"
+                  }`}>
                     {n.message}
                   </p>
                   

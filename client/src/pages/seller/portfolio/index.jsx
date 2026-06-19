@@ -16,7 +16,7 @@ const statusConfig = {
     textColor: "text-yellow-800",
     icon: FiClock,
   },
-  APPROVED: {
+  VERIFIED: {
     label: "Approved",
     color: "green",
     bgColor: "bg-green-100",
@@ -144,7 +144,7 @@ function Portfolio() {
 
         {/* Filter Tabs */}
         <div className="flex gap-2 mb-6 overflow-x-auto pb-2">
-          {["ALL", "PENDING", "APPROVED", "REJECTED"].map(status => (
+          {["ALL", "PENDING", "VERIFIED", "REJECTED"].map(status => (
             <button
               key={status}
               onClick={() => setFilter(status)}

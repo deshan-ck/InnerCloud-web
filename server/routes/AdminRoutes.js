@@ -8,6 +8,10 @@ import {
   changeUserRole,
   getDashboardStats,
   getAuditLogs,
+  getAllOrders,
+  getEarningsStats,
+  getPendingVerifications,
+  resolveVerification,
 } from "../controllers/AdminControllers.js";
 import { verifyToken, requireAdmin } from "../middlewares/RoleMiddleware.js";
 
@@ -21,6 +25,8 @@ adminRoutes.use(requireAdmin);
 adminRoutes.get("/stats", getDashboardStats);
 
 // User Management
+adminRoutes.get("/orders", getAllOrders);
+adminRoutes.get("/earnings", getEarningsStats);
 adminRoutes.get("/users", getAllUsers);
 adminRoutes.get("/users/:userId", getUserById);
 adminRoutes.post("/users/:userId/suspend", suspendUser);
@@ -32,5 +38,9 @@ adminRoutes.post("/create-admin", createAdmin);
 
 // Audit Logs
 adminRoutes.get("/audit-logs", getAuditLogs);
+
+// Seller Verification Management
+adminRoutes.get("/pending-verifications", getPendingVerifications);
+adminRoutes.post("/verifications/:userId/resolve", resolveVerification);
 
 export default adminRoutes;

@@ -5,11 +5,11 @@ import { useRouter } from "next/router";
 import Image from "next/image";
 import { useCookies } from "react-cookie";
 import axios from "axios";
-import { GET_USER_INFO, GET_UNREAD_COUNT_ROUTE, HOST } from "../utils/constants";
+import { GET_USER_INFO, GET_UNREAD_COUNT_ROUTE, GET_UNREAD_MESSAGES, HOST } from "../utils/constants";
 import ContextMenu from "./ContextMenu";
 import { useStateProvider } from "../context/StateContext";
 import { reducerCases } from "../context/constants";
-import { FiBell } from "react-icons/fi";
+import { FiBell, FiMessageSquare } from "react-icons/fi";
 import NotificationDropdown from "./NotificationDropdown";
 
 function Navbar() {
@@ -23,6 +23,7 @@ function Navbar() {
 
   // Notification States
   const [unreadCount, setUnreadCount] = useState(0);
+  const [unreadMessagesCount, setUnreadMessagesCount] = useState(0);
   const [isNotificationDropdownOpen, setIsNotificationDropdownOpen] = useState(false);
 
   const fetchUnreadCount = async () => {
@@ -37,10 +38,26 @@ function Navbar() {
     }
   };
 
+  const fetchUnreadMessagesCount = async () => {
+    if (!cookies.jwt || !userInfo) return;
+    try {
+      const { data } = await axios.get(GET_UNREAD_MESSAGES, {
+        withCredentials: true,
+      });
+      setUnreadMessagesCount(data.messages?.length || 0);
+    } catch (error) {
+      console.error("Error fetching unread messages count:", error);
+    }
+  };
+
   useEffect(() => {
     if (userInfo) {
       fetchUnreadCount();
-      const interval = setInterval(fetchUnreadCount, 30000);
+      fetchUnreadMessagesCount();
+      const interval = setInterval(() => {
+        fetchUnreadCount();
+        fetchUnreadMessagesCount();
+      }, 30000);
       return () => clearInterval(interval);
     }
   }, [userInfo]);
@@ -175,6 +192,24 @@ function Navbar() {
         router.push("/profile");
       },
     },
+    ...(!isSeller ? [
+      {
+        name: "My Orders",
+        callback: (e) => {
+          e.stopPropagation();
+          setIsContextMenuVisible(false);
+          router.push("/buyer/orders");
+        },
+      },
+      {
+        name: "My Favorites",
+        callback: (e) => {
+          e.stopPropagation();
+          setIsContextMenuVisible(false);
+          router.push("/favourite");
+        },
+      },
+    ] : []),
     ...(isSeller ? [
       {
         name: "Seller Dashboard",
@@ -318,7 +353,7 @@ function Navbar() {
               {userInfo?.role === "ADMIN" && (
                 <li
                   className="cursor-pointer text-[#F97316] hover:text-[#EA580C] font-medium transition-colors whitespace-nowrap"
-                  onClick={() => router.push("/admin/dashboard")}
+                  onClick={() => router.push("/admin")}
                 >
                   Admin Dashboard
                 </li>
@@ -339,6 +374,22 @@ function Navbar() {
                   {isSeller ? "Orders" : "My Requests"}
                 </li>
               )}
+
+              {/* Chat Inbox Icon */}
+              <li className="relative flex items-center justify-center">
+                <button
+                  onClick={() => router.push("/messages")}
+                  className="p-2 rounded-xl text-gray-500 hover:text-[#F97316] hover:bg-orange-50/50 transition-all"
+                  title="Messages"
+                >
+                  <FiMessageSquare className="w-5 h-5" />
+                  {unreadMessagesCount > 0 && (
+                    <span className="absolute top-0.5 right-0.5 bg-rose-500 text-white font-extrabold text-[9px] w-4 h-4 rounded-full flex items-center justify-center border border-white animate-pulse">
+                      {unreadMessagesCount}
+                    </span>
+                  )}
+                </button>
+              </li>
 
               {/* Notification Bell Icon */}
               <li className="relative flex items-center justify-center">

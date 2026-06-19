@@ -110,9 +110,26 @@ export const updateFreelancerProfile = async (req, res) => {
 export const getFreelancerProfile = async (req, res) => {
   try {
     const { userId } = req.params;
+    let targetUserId;
+
+    if (!isNaN(parseInt(userId))) {
+      targetUserId = parseInt(userId);
+    } else {
+      // Find user by username
+      const user = await prisma.user.findUnique({
+        where: { username: userId },
+      });
+      if (!user) {
+        return res.status(404).json({ error: "User/Freelancer not found" });
+      }
+      targetUserId = user.id;
+    }
+
+    // Dynamic stats aggregation self-healing call
+    await recalculateFreelancerStats(targetUserId);
 
     const profile = await prisma.freelancerProfile.findUnique({
-      where: { userId: parseInt(userId) },
+      where: { userId: targetUserId },
       include: {
         user: {
           select: {
@@ -134,7 +151,7 @@ export const getFreelancerProfile = async (req, res) => {
     // Get portfolio items
     const portfolioItems = await prisma.portfolioItem.findMany({
       where: {
-        freelancerId: parseInt(userId),
+        freelancerId: targetUserId,
         verificationStatus: "VERIFIED",
       },
       orderBy: { createdAt: "desc" },
@@ -145,7 +162,7 @@ export const getFreelancerProfile = async (req, res) => {
     const reviews = await prisma.reviews.findMany({
       where: {
         gig: {
-          userId: parseInt(userId),
+          userId: targetUserId,
         },
       },
       include: {
@@ -162,7 +179,6 @@ export const getFreelancerProfile = async (req, res) => {
         },
       },
       orderBy: { createdAt: "desc" },
-      take: 10,
     });
 
     // Calculate review distribution
@@ -176,7 +192,7 @@ export const getFreelancerProfile = async (req, res) => {
 
     // Get gigs
     const gigs = await prisma.gigs.findMany({
-      where: { userId: parseInt(userId) },
+      where: { userId: targetUserId },
       take: 4,
       orderBy: { createdAt: "desc" },
     });
@@ -288,6 +304,9 @@ export const getFreelancerStats = async (req, res) => {
   try {
     const userId = req.userId;
 
+    // Dynamic stats aggregation self-healing call
+    await recalculateFreelancerStats(userId);
+
     // Get profile
     const profile = await prisma.freelancerProfile.findUnique({
       where: { userId },
@@ -315,7 +334,9 @@ export const getFreelancerStats = async (req, res) => {
     const completedThisMonth = await prisma.orders.count({
       where: {
         freelancerId: userId,
-        status: "COMPLETED",
+        status: {
+          in: ["ACCEPTED", "COMPLETED"]
+        },
         acceptedAt: {
           gte: startOfMonth,
         },
@@ -326,7 +347,9 @@ export const getFreelancerStats = async (req, res) => {
     const ordersThisMonth = await prisma.orders.findMany({
       where: {
         freelancerId: userId,
-        status: "COMPLETED",
+        status: {
+          in: ["ACCEPTED", "COMPLETED"]
+        },
         acceptedAt: {
           gte: startOfMonth,
         },
@@ -336,7 +359,7 @@ export const getFreelancerStats = async (req, res) => {
       },
     });
 
-    const earningsThisMonth = ordersThisMonth.reduce((sum, order) => sum + order.price, 0);
+    const earningsThisMonth = ordersThisMonth.reduce((sum, order) => sum + Math.round(order.price * 0.9), 0);
 
     // Get recent reviews
     const recentReviews = await prisma.reviews.count({
@@ -471,3 +494,145 @@ export const checkPortfolioCompletion = async (req, res) => {
     return res.status(500).json({ error: "Failed to check completion" });
   }
 };
+
+/**
+ * Shared utility to dynamically recalculate freelancer statistics and cache them in the db.
+ */
+export const recalculateFreelancerStats = async (freelancerId) => {
+  try {
+    const totalOrders = await prisma.orders.count({
+      where: {
+        OR: [
+          { freelancerId: freelancerId },
+          { gig: { userId: freelancerId } }
+        ]
+      }
+    });
+
+    const completedOrders = await prisma.orders.count({
+      where: {
+        OR: [
+          { freelancerId: freelancerId },
+          { gig: { userId: freelancerId } }
+        ],
+        status: {
+          in: ["ACCEPTED", "COMPLETED"]
+        }
+      }
+    });
+
+    const averageRatingAggregate = await prisma.reviews.aggregate({
+      where: {
+        gig: {
+          userId: freelancerId
+        }
+      },
+      _avg: {
+        rating: true
+      }
+    });
+    const baseAverageRating = averageRatingAggregate._avg.rating || 0;
+
+    // Fetch existing profile to read ratingPenalty offset
+    const existingProfile = await prisma.freelancerProfile.findUnique({
+      where: { userId: freelancerId },
+      select: { ratingPenalty: true }
+    });
+    const ratingPenalty = existingProfile?.ratingPenalty || 0;
+    const finalAverageRating = Math.max(0, parseFloat((baseAverageRating - ratingPenalty).toFixed(2)));
+
+    const completedOrdersPriceSum = await prisma.orders.aggregate({
+      where: {
+        OR: [
+          { freelancerId: freelancerId },
+          { gig: { userId: freelancerId } }
+        ],
+        status: {
+          in: ["ACCEPTED", "COMPLETED"]
+        }
+      },
+      _sum: {
+        price: true
+      }
+    });
+    const totalEarnings = completedOrdersPriceSum._sum.price || 0;
+
+    // Check if freelancerProfile exists, if not create it
+    await prisma.freelancerProfile.upsert({
+      where: { userId: freelancerId },
+      update: {
+        totalOrders,
+        completedOrders,
+        averageRating: finalAverageRating,
+        totalEarnings,
+      },
+      create: {
+        userId: freelancerId,
+        totalOrders,
+        completedOrders,
+        averageRating: finalAverageRating,
+        totalEarnings,
+      }
+    });
+  } catch (error) {
+    console.error("Error recalculating freelancer stats:", error);
+  }
+};
+
+// Submit seller verification details
+export const submitVerification = async (req, res) => {
+  try {
+    const userId = req.userId;
+    const { documentType } = req.body;
+
+    if (!req.file) {
+      return res.status(400).json({ error: "Identity document file is required" });
+    }
+
+    const validTypes = ["NIC", "DRIVING_LICENSE", "PASSPORT"];
+    if (!documentType || !validTypes.includes(documentType.toUpperCase())) {
+      return res.status(400).json({ error: "Invalid or missing identity document type" });
+    }
+
+    // Retrieve freelancer profile
+    const profile = await prisma.freelancerProfile.findUnique({
+      where: { userId },
+    });
+
+    // Check basic info setup (title, bio, hourlyRate, at least 3 skills)
+    if (
+      !profile ||
+      !profile.title ||
+      !profile.bio ||
+      profile.bio.length < 50 ||
+      !profile.hourlyRate ||
+      !profile.skills ||
+      profile.skills.length < 3
+    ) {
+      return res.status(400).json({
+        error: "Please complete your freelancer profile details (Title, Bio of 50+ chars, Hourly Rate, and at least 3 Skills) before submitting for verification.",
+      });
+    }
+
+    // Update status to PENDING and save file path
+    const updatedProfile = await prisma.freelancerProfile.update({
+      where: { userId },
+      data: {
+        verificationStatus: "PENDING",
+        idDocument: req.file.path.replace(/\\/g, "/"),
+        idDocumentType: documentType.toUpperCase(),
+        rejectionReason: null,
+      },
+    });
+
+    return res.status(200).json({
+      message: "Verification request submitted successfully",
+      profile: updatedProfile,
+    });
+  } catch (error) {
+    console.error("Error submitting seller verification:", error);
+    return res.status(500).json({ error: "Failed to submit verification request" });
+  }
+};
+
+

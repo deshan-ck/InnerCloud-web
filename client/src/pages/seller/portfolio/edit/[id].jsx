@@ -24,7 +24,7 @@ const categories = [
 
 const statusConfig = {
   PENDING: { label: "Pending Review", color: "yellow" },
-  APPROVED: { label: "Approved", color: "green" },
+  VERIFIED: { label: "Approved", color: "green" },
   REJECTED: { label: "Rejected", color: "red" },
 };
 

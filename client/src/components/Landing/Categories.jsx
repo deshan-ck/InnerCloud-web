@@ -1,5 +1,6 @@
 import React from "react";
 import { useRouter } from "next/router";
+import { useStateProvider } from "../../context/StateContext";
 import {
     FiPenTool, FiTrendingUp, FiEdit3, FiVideo, FiMusic,
     FiCode, FiBriefcase, FiHeart, FiDatabase, FiCamera
@@ -7,6 +8,7 @@ import {
 
 function Categories() {
     const router = useRouter();
+    const [{ userInfo }] = useStateProvider();
 
     const categoriesData = [
         { name: "Graphic Design", icon: <FiPenTool className="text-4xl text-[#F97316]" /> },
@@ -36,13 +38,17 @@ function Categories() {
                 {categoriesData.map((category) => (
                     <div
                         key={category.name}
-                        onClick={() => router.push(`/search?category=${encodeURIComponent(category.name)}`)}
-                        className="flex flex-col gap-6 p-8 bg-white rounded-xl shadow-md border border-gray-200 cursor-pointer transition-all duration-300 hover:shadow-2xl hover:border-[#F97316]/30 hover:-translate-y-2 group"
+                        onClick={() => userInfo && router.push(`/search?category=${encodeURIComponent(category.name)}`)}
+                        className={`flex flex-col gap-6 p-8 bg-white rounded-xl shadow-md border border-gray-200 transition-all duration-300 group ${
+                            userInfo 
+                                ? "cursor-pointer hover:shadow-2xl hover:border-[#F97316]/30 hover:-translate-y-2" 
+                                : ""
+                        }`}
                     >
-                        <div className="transition-transform duration-300 group-hover:scale-110 origin-left">
+                        <div className={`transition-transform duration-300 origin-left ${userInfo ? "group-hover:scale-110" : ""}`}>
                             {category.icon}
                         </div>
-                        <h4 className="text-lg font-bold text-[#1F2937] group-hover:text-[#F97316] transition-colors duration-300">
+                        <h4 className={`text-lg font-bold text-[#1F2937] transition-colors duration-300 ${userInfo ? "group-hover:text-[#F97316]" : ""}`}>
                             {category.name}
                         </h4>
                     </div>

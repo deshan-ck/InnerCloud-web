@@ -120,7 +120,7 @@ function AuthWrapper({ type }) {
           dispatch({ type: reducerCases.SET_USER, userInfo: data.user });
           // Redirect based on role
           if (data.user.role === "ADMIN") {
-            router.push("/admin/dashboard");
+            router.push("/admin");
           } else if (data.user.role === "FREELANCER") {
             router.push("/seller");
           } else {

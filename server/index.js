@@ -16,6 +16,7 @@ import reviewRoutes from "./routes/ReviewRoutes.js";
 import freelancerRoutes from "./routes/FreelancerRoutes.js";
 import portfolioRoutes from "./routes/PortfolioRoutes.js";
 import notificationRoutes from "./routes/NotificationRoutes.js";
+import { checkAndCancelExpiredOrders } from "./utils/orderExpiryCheck.js";
 
 dotenv.config();
 
@@ -36,6 +37,8 @@ app.use("/uploads/profiles", express.static("uploads/profiles"));
 app.use(cookieParser());
 app.use(express.json());
 
+
+
 app.use("/api/auth", authRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api/gigs", gigRoutes);
@@ -53,6 +56,11 @@ app.use("/api/notifications", notificationRoutes);
 
 app.listen(port, () => {
   console.log(`[server]: Server is running at http://localhost:${port}`);
+  
+  // Start the 24h order inactivity expiry check timer (runs every 1 minute)
+  setInterval(() => {
+    checkAndCancelExpiredOrders();
+  }, 60000);
 });
 
 // Trigger restart to load new Prisma client (restarted)

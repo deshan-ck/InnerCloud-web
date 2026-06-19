@@ -81,6 +81,7 @@ model User {
   gigs Gigs[]
   orders Orders[]
   reviews Reviews[]
+  favorites Favorite[]
   messagesSent Message[] @relation("sentMessages")
   messagesReceived Message[] @relation("receivedMessages")
   auditLogs AuditLog[]
@@ -97,6 +98,7 @@ model User {
   freelancerProfile FreelancerProfile?
   deliveries Delivery[]
   disputeResponses DisputeResponse[]
+  orderFiles OrderFile[]
 }
 
 model Gigs {
@@ -115,6 +117,8 @@ model Gigs {
   userId Int
   orders Orders[]
   reviews Reviews[]
+  favoritedBy Favorite[]
+  messages Message[]
 }
 
 
@@ -144,6 +148,11 @@ model Orders {
   dispute Dispute?
   deliveries Delivery[]
   reviews Reviews[]
+
+  // Requirements & Extensions
+  requirementsText String?
+  requirementsSubmittedAt DateTime?
+  reviewExtendedUntil DateTime?
 }
 
 model Reviews {
@@ -157,6 +166,7 @@ model Reviews {
   reviewerId Int
   order Orders @relation(fields: [orderId], references: [id], onDelete: Cascade)
   orderId Int
+  privateFeedback String?
 }
 
 model Message {
@@ -168,8 +178,10 @@ model Message {
   senderId Int
   recipient User @relation("receivedMessages", fields: [recipientId], references: [id], onDelete: Cascade)
   recipientId Int
-  order Orders @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  orderId Int
+  order Orders? @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderId Int?
+  gig Gigs? @relation(fields: [gigId], references: [id], onDelete: Cascade)
+  gigId Int?
 }
 
 enum AuditEventType {
@@ -221,6 +233,7 @@ enum JobRequestStatus {
 
 enum OrderStatus {
   PENDING
+  AWAITING_START
   IN_PROGRESS
   DELIVERED
   REVISION_REQUESTED
@@ -314,6 +327,7 @@ model OrderFile {
   filePath String
   fileSize Int
   fileType String
+  uploader User @relation(fields: [uploadedBy], references: [id], onDelete: Cascade)
   uploadedBy Int // userId
   uploadedAt DateTime @default(now())
   
@@ -328,14 +342,14 @@ model Revision {
   order Orders @relation(fields: [orderId], references: [id], onDelete: Cascade)
   orderId Int
   
-  requestedBy User @relation(fields: [buyerId], references: [id], onDelete: Cascade)
+  requester User @relation(fields: [buyerId], references: [id], onDelete: Cascade)
   buyerId Int
   
   reason String
   description String
   status String @default("PENDING") // PENDING, IN_PROGRESS, COMPLETED
   
-  createdAt DateTime @default(now())
+  requestedAt DateTime @default(now())
   completedAt DateTime?
   
   @@index([orderId])
@@ -382,9 +396,17 @@ enum NotificationType {
   PORTFOLIO_VERIFIED
   PORTFOLIO_REJECTED
   JOB_REQUEST
+  ORDER_COMPLETED
 }
 
 enum PortfolioVerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum SellerVerificationStatus {
+  UNVERIFIED
   PENDING
   VERIFIED
   REJECTED
@@ -413,11 +435,18 @@ model FreelancerProfile {
   totalOrders Int @default(0)
   completedOrders Int @default(0)
   averageRating Float @default(0)
+  ratingPenalty Float @default(0)
   responseTime Int? // in hours
   
   // Preferences
   notificationsEnabled Boolean @default(true)
   emailNotifications Boolean @default(true)
+
+  // Verification
+  verificationStatus SellerVerificationStatus @default(UNVERIFIED)
+  idDocument String?
+  idDocumentType String?
+  rejectionReason String?
   
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -518,4 +547,18 @@ model DisputeResponse {
   createdAt DateTime @default(now())
   
   @@index([disputeId])
+}
+
+// Favorite Model
+model Favorite {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  gigId     Int
+  gig       Gigs     @relation(fields: [gigId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, gigId])
+  @@index([userId])
+  @@index([gigId])
 }

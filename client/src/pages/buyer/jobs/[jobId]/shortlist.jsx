@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { useRouter } from "next/router";
 import axios from "axios";
 import Link from "next/link";
-import { GET_SHORTLIST_ROUTE, GENERATE_SHORTLIST_ROUTE, SELECT_FREELANCER_ROUTE } from "../../../utils/constants";
+import { GET_SHORTLIST_ROUTE, GENERATE_SHORTLIST_ROUTE, SELECT_FREELANCER_ROUTE } from "../../../../utils/constants";
 
 function Shortlist() {
   const router = useRouter();
@@ -143,10 +143,11 @@ function Shortlist() {
                       <div>
                         <h3 className="text-2xl font-bold">{item.freelancer?.fullName}</h3>
                         <p className="text-gray-600">@{item.freelancer?.username}</p>
-                        <div className="flex gap-4 mt-2 text-sm text-gray-600">
+                        <div className="flex flex-wrap gap-4 mt-2 text-sm text-gray-600">
                           <span>⭐ {item.ratingScore?.toFixed(1)}/5.0</span>
-                          <span>📁 {item.freelancer?._count?.gigs} projects</span>
-                          <span>💬 {item.freelancer?._count?.reviews} reviews</span>
+                          <span>📁 {item.freelancer?._count?.gigs || 0} projects</span>
+                          <span>💬 {item.freelancer?._count?.reviews || 0} reviews</span>
+                          <span>⏱️ Response: {item.responseTime || "N/A"}</span>
                         </div>
                       </div>
                     </div>

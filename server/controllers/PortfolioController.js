@@ -162,16 +162,28 @@ export const createPortfolioItem = async (req, res) => {
     }
 
     // Create notification for admin to review
-    await prisma.notification.create({
-      data: {
-        userId: 1, // Assuming admin user ID is 1
-        type: "PORTFOLIO_VERIFIED",
-        title: "New Portfolio Item to Review",
-        message: `${user.fullName || user.username} submitted a new portfolio item: ${title}`,
-        referenceId: portfolioItem.id,
-        referenceType: "PORTFOLIO_ITEM",
-      },
-    });
+    try {
+      const admin = await prisma.user.findFirst({
+        where: { role: "ADMIN" },
+      });
+      
+      if (admin) {
+        await prisma.notification.create({
+          data: {
+            userId: admin.id,
+            type: "PORTFOLIO_VERIFIED",
+            title: "New Portfolio Item to Review",
+            message: `${user.fullName || user.username} submitted a new portfolio item: ${title}`,
+            referenceId: portfolioItem.id,
+            referenceType: "PORTFOLIO_ITEM",
+          },
+        });
+      } else {
+        console.warn("No ADMIN user found in database to notify of new portfolio item review.");
+      }
+    } catch (notifError) {
+      console.error("Error creating admin notification for portfolio item:", notifError);
+    }
 
     return res.status(201).json({
       message: "Portfolio item created successfully",

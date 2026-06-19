@@ -5,15 +5,17 @@ import axios from "axios";
 import { useRouter } from "next/router";
 import React, { useState } from "react";
 import { useCookies } from "react-cookie";
+import { useStateProvider } from "../../../context/StateContext";
 import { 
   FiBriefcase, FiFolder, FiClock, FiRefreshCw, 
   FiPlus, FiTrash2, FiDollarSign, FiAlignLeft, 
-  FiImage, FiAlertCircle 
+  FiImage, FiAlertCircle, FiShield 
 } from "react-icons/fi";
 
 function CreateGigs() {
   const [cookies] = useCookies();
   const router = useRouter();
+  const [{ userInfo }] = useStateProvider();
   
   const inputClassName =
     "block w-full px-4 py-3 text-sm text-gray-900 border border-gray-300 rounded-xl bg-gray-50/50 focus:outline-none focus:ring-2 focus:ring-[#F97316]/20 focus:border-[#F97316] transition-all duration-200";
@@ -98,6 +100,30 @@ function CreateGigs() {
       alert("Please fill all required fields (Ensure files and features are added)");
     }
   };
+
+  if (userInfo && userInfo.verificationStatus !== "VERIFIED") {
+    return (
+      <div className="min-h-screen bg-[#F9FAFB] py-12 px-4 sm:px-6 lg:px-8 flex items-center justify-center">
+        <div className="max-w-md w-full bg-white border border-gray-100 rounded-3xl p-8 shadow-md text-center space-y-6 animate-scale-up">
+          <div className="bg-amber-100 text-amber-600 p-4 rounded-full w-16 h-16 flex items-center justify-center mx-auto shadow-sm">
+            <FiShield className="w-8 h-8" />
+          </div>
+          <div className="space-y-2">
+            <h2 className="text-2xl font-extrabold text-gray-900">Verification Required</h2>
+            <p className="text-gray-500 text-sm leading-relaxed">
+              Your freelancer profile must be verified by admins before you can create service listings (Gigs). Please complete your profile and upload your identity document.
+            </p>
+          </div>
+          <button
+            onClick={() => router.push("/seller/freelancer-profile")}
+            className="w-full bg-[#F97316] hover:bg-[#EA580C] text-white py-3.5 px-4 rounded-xl font-bold transition-all shadow-md hover:shadow-lg"
+          >
+            Verify Profile & Identity
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#F9FAFB] py-12 px-4 sm:px-6 lg:px-8">

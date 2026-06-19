@@ -2,6 +2,8 @@ import { PrismaClient } from "@prisma/client";
 import multer from "multer";
 import path from "path";
 import fs from "fs";
+import { recalculateFreelancerStats } from "./FreelancerController.js";
+import { checkAndCancelExpiredOrders } from "../utils/orderExpiryCheck.js";
 
 const prisma = new PrismaClient();
 
@@ -21,14 +23,14 @@ const storage = multer.diskStorage({
 });
 
 const fileFilter = (req, file, cb) => {
-  const allowedTypes = /pdf|doc|docx|txt|png|jpg|jpeg|zip|psd|ai|fig|sketch/;
+  const allowedTypes = /pdf|doc|docx|txt|png|jpg|jpeg|zip|psd|ai|fig|sketch|mp4|mkv|mov|avi|webm/;
   const extname = allowedTypes.test(path.extname(file.originalname).toLowerCase());
-  const mimetype = allowedTypes.test(file.mimetype);
+  const mimetype = allowedTypes.test(file.mimetype) || file.mimetype.startsWith("video/") || file.mimetype === "application/octet-stream";
 
   if (extname && mimetype) {
     cb(null, true);
   } else {
-    cb(new Error("Only documents and images allowed"));
+    cb(new Error("Only documents, images and video files are allowed"));
   }
 };
 
@@ -251,6 +253,7 @@ export const requestRevision = async (req, res) => {
 
     const order = await prisma.orders.findUnique({
       where: { id: parseInt(id) },
+      include: { gig: true, buyer: true },
     });
 
     if (!order) {
@@ -269,10 +272,21 @@ export const requestRevision = async (req, res) => {
       });
     }
 
+    // Check revision limit
+    const requestedCount = await prisma.revision.count({
+      where: { orderId: parseInt(id) },
+    });
+
+    if (requestedCount >= order.gig.revisions) {
+      return res.status(400).json({
+        error: `You have reached the maximum number of revisions (${order.gig.revisions}) allowed for this project.`
+      });
+    }
+
     const revision = await prisma.revision.create({
       data: {
         orderId: parseInt(id),
-        requestedBy: userId,
+        buyerId: userId,
         reason,
         description,
         status: "PENDING",
@@ -283,6 +297,18 @@ export const requestRevision = async (req, res) => {
     await prisma.orders.update({
       where: { id: parseInt(id) },
       data: { status: "REVISION_REQUESTED" },
+    });
+
+    // Create notification for seller
+    await prisma.notification.create({
+      data: {
+        userId: order.gig.userId,
+        type: "REVISION_REQUESTED",
+        title: "Revision Requested",
+        message: `${order.buyer.fullName || order.buyer.username} requested a revision on order #${order.id}.`,
+        referenceId: order.id,
+        referenceType: "ORDER",
+      },
     });
 
     res.json({
@@ -348,6 +374,7 @@ export const acceptDelivery = async (req, res) => {
 
     const order = await prisma.orders.findUnique({
       where: { id: parseInt(id) },
+      include: { gig: true },
     });
 
     if (!order) {
@@ -373,6 +400,34 @@ export const acceptDelivery = async (req, res) => {
         isCompleted: true,
       },
     });
+
+    // Notify freelancer that delivery has been accepted
+    const targetFreelancerId = order.freelancerId || order.gig?.userId;
+    if (targetFreelancerId) {
+      try {
+        const buyer = await prisma.user.findUnique({
+          where: { id: userId },
+          select: { fullName: true, username: true }
+        });
+        await prisma.notification.create({
+          data: {
+            userId: targetFreelancerId,
+            type: "ORDER_COMPLETED",
+            title: "Order Completed & Funds Released",
+            message: `${buyer?.fullName || buyer?.username || "The buyer"} accepted your delivery. Order #${order.id} is now complete, and funds have been released to your account.`,
+            referenceId: order.id,
+            referenceType: "ORDER",
+          },
+        });
+      } catch (notifyErr) {
+        console.error("Error creating order completion notification:", notifyErr);
+      }
+    }
+
+    // Recalculate freelancer profile stats
+    if (targetFreelancerId) {
+      await recalculateFreelancerStats(targetFreelancerId);
+    }
 
     res.json({
       message: "Delivery accepted successfully",
@@ -432,13 +487,15 @@ export const updateOrderStatus = async (req, res) => {
   }
 };
 
-// Get order details with all relations
 export const getOrderDetails = async (req, res) => {
   try {
     const { id } = req.params;
     const userId = req.userId;
 
-    const order = await prisma.orders.findUnique({
+    // Run order expiry and cancellation checks
+    await checkAndCancelExpiredOrders();
+
+    let order = await prisma.orders.findUnique({
       where: { id: parseInt(id) },
       include: {
         buyer: {
@@ -490,6 +547,87 @@ export const getOrderDetails = async (req, res) => {
 
     if (!order) {
       return res.status(404).json({ error: "Order not found" });
+    }
+
+    // Auto-complete if 3 days have passed since delivery (or extended review time)
+    if (order.status === "DELIVERED") {
+      const deadline = order.reviewExtendedUntil || (order.deliveredAt ? new Date(new Date(order.deliveredAt).getTime() + 3 * 24 * 60 * 60 * 1000) : null);
+      if (deadline && new Date() > new Date(deadline)) {
+        order = await prisma.orders.update({
+          where: { id: order.id },
+          data: {
+            status: "ACCEPTED",
+            isCompleted: true,
+            acceptedAt: new Date(),
+          },
+          include: {
+            buyer: {
+              select: {
+                id: true,
+                fullName: true,
+                username: true,
+                email: true,
+                profileImage: true,
+              }
+            },
+            gig: {
+              include: {
+                createdBy: {
+                  select: {
+                    id: true,
+                    fullName: true,
+                    username: true,
+                    profileImage: true,
+                  }
+                }
+              }
+            },
+            files: {
+              include: {
+                uploader: {
+                  select: {
+                    id: true,
+                    fullName: true,
+                    username: true,
+                  }
+                }
+              }
+            },
+            revisions: {
+              include: {
+                requester: {
+                  select: {
+                    id: true,
+                    fullName: true,
+                    username: true,
+                  }
+                }
+              }
+            },
+            dispute: true,
+          },
+        });
+
+        // Recalculate freelancer stats after auto-completion
+        const targetFreelancerId = order.freelancerId || order.gig?.createdBy?.id;
+        if (targetFreelancerId) {
+          try {
+            await prisma.notification.create({
+              data: {
+                userId: targetFreelancerId,
+                type: "ORDER_COMPLETED",
+                title: "Order Automatically Completed",
+                message: `The 3-day review period has expired. Order #${order.id} was automatically accepted and closed. Funds have been released to your account.`,
+                referenceId: order.id,
+                referenceType: "ORDER",
+              },
+            });
+          } catch (notifyErr) {
+            console.error("Error creating auto order completion notification:", notifyErr);
+          }
+          await recalculateFreelancerStats(targetFreelancerId);
+        }
+      }
     }
 
     // Check access
@@ -589,7 +727,7 @@ export const rejectOrder = async (req, res) => {
       return res.status(403).json({ error: "Access denied" });
     }
 
-    if (order.status !== "PENDING") {
+    if (!["PENDING", "AWAITING_START"].includes(order.status)) {
       return res.status(400).json({ error: "Order cannot be rejected at this stage" });
     }
 
@@ -863,5 +1001,226 @@ export const getDeliveryFiles = async (req, res) => {
   } catch (error) {
     console.error("Error fetching delivery files:", error);
     return res.status(500).json({ error: "Failed to fetch delivery files" });
+  }
+};
+
+// Submit requirements (buyer)
+export const submitRequirements = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const userId = req.userId;
+    const { requirementsText } = req.body;
+
+    if (!requirementsText) {
+      return res.status(400).json({ error: "Requirements text is required" });
+    }
+
+    const order = await prisma.orders.findUnique({
+      where: { id: parseInt(id) },
+      include: { gig: true, buyer: true },
+    });
+
+    if (!order) {
+      return res.status(404).json({ error: "Order not found" });
+    }
+
+    // Only buyer can submit requirements
+    if (order.buyerId !== userId) {
+      return res.status(403).json({ error: "Access denied. Only the buyer can submit requirements." });
+    }
+
+    // Requirements can only be submitted if order is in PENDING status
+    if (order.status !== "PENDING") {
+      return res.status(400).json({ error: "Requirements have already been submitted or order is not pending." });
+    }
+
+    // Process optional uploaded files
+    let uploadedFiles = [];
+    if (req.files && req.files.length > 0) {
+      const filePromises = req.files.map((file) =>
+        prisma.orderFile.create({
+          data: {
+            orderId: parseInt(id),
+            fileName: file.originalname,
+            filePath: file.path,
+            fileSize: file.size,
+            fileType: file.mimetype,
+            uploadedBy: userId,
+            isDeliverable: false,
+          },
+        })
+      );
+      uploadedFiles = await Promise.all(filePromises);
+    }
+
+    // Update order status to AWAITING_START and save requirements
+    const updatedOrder = await prisma.orders.update({
+      where: { id: parseInt(id) },
+      data: {
+        requirementsText,
+        requirementsSubmittedAt: new Date(),
+        status: "AWAITING_START",
+      },
+    });
+
+    // Notify seller that requirements are submitted and they must start working within 24 hours
+    await prisma.notification.create({
+      data: {
+        userId: order.gig.userId,
+        type: "ORDER_RECEIVED",
+        title: "Requirements Submitted",
+        message: `${order.buyer.fullName || order.buyer.username} submitted requirements for order #${order.id}. You must start working within 24 hours to avoid auto-cancellation.`,
+        referenceId: order.id,
+        referenceType: "ORDER",
+      },
+    });
+
+    // Create an automated chat message from buyer to seller in the order workspace thread
+    await prisma.message.create({
+      data: {
+        text: `I have submitted the project requirements:\n\n"${requirementsText}"`,
+        sender: { connect: { id: userId } },
+        recipient: { connect: { id: order.gig.userId } },
+        order: { connect: { id: order.id } },
+      },
+    });
+
+    res.json({
+      message: "Requirements submitted successfully. Order is now awaiting freelancer to start working.",
+      order: updatedOrder,
+      files: uploadedFiles,
+    });
+  } catch (error) {
+    console.error("Submit requirements error:", error);
+    res.status(500).json({ error: "Failed to submit requirements" });
+  }
+};
+
+// Ask for more review time (buyer)
+export const extendReviewTime = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const userId = req.userId;
+
+    const order = await prisma.orders.findUnique({
+      where: { id: parseInt(id) },
+      include: { gig: true },
+    });
+
+    if (!order) {
+      return res.status(404).json({ error: "Order not found" });
+    }
+
+    // Only buyer can request more review time
+    if (order.buyerId !== userId) {
+      return res.status(403).json({ error: "Access denied. Only the buyer can ask for more review time." });
+    }
+
+    // Can only extend if order status is DELIVERED
+    if (order.status !== "DELIVERED") {
+      return res.status(400).json({ error: "Can only extend review time for delivered orders" });
+    }
+
+    // Calculate extended deadline: add 3 days to current limit (reviewExtendedUntil or deliveredAt)
+    const baseDate = order.reviewExtendedUntil || order.deliveredAt || new Date();
+    const newDeadline = new Date(new Date(baseDate).getTime() + 3 * 24 * 60 * 60 * 1000);
+
+    const updatedOrder = await prisma.orders.update({
+      where: { id: parseInt(id) },
+      data: {
+        reviewExtendedUntil: newDeadline,
+      },
+    });
+
+    // Notify freelancer about the extension
+    await prisma.notification.create({
+      data: {
+        userId: order.gig.userId,
+        type: "REVISION_REQUESTED",
+        title: "Review Time Extended",
+        message: `The buyer has requested 3 additional days to review your delivery for order #${order.id}.`,
+        referenceId: order.id,
+        referenceType: "ORDER",
+      },
+    });
+
+    res.json({
+      message: "Review time extended successfully by 3 days.",
+      order: updatedOrder,
+    });
+  } catch (error) {
+    console.error("Extend review time error:", error);
+    res.status(500).json({ error: "Failed to extend review time" });
+  }
+};
+
+// Start working on order (freelancer)
+export const startWork = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const userId = req.userId;
+
+    const order = await prisma.orders.findUnique({
+      where: { id: parseInt(id) },
+      include: {
+        gig: {
+          include: {
+            createdBy: true,
+          },
+        },
+        buyer: true,
+      },
+    });
+
+    if (!order) {
+      return res.status(404).json({ error: "Order not found" });
+    }
+
+    // Only freelancer (seller) can start working on the order
+    if (order.gig.userId !== userId) {
+      return res.status(403).json({ error: "Access denied. Only the freelancer can start working on the order." });
+    }
+
+    if (order.status !== "AWAITING_START") {
+      return res.status(400).json({ error: "Order is not awaiting start." });
+    }
+
+    // Update order status to IN_PROGRESS
+    const updatedOrder = await prisma.orders.update({
+      where: { id: parseInt(id) },
+      data: {
+        status: "IN_PROGRESS",
+      },
+    });
+
+    // Send automated message to buyer from the freelancer
+    await prisma.message.create({
+      data: {
+        text: "Hello, thank you for completing the payment and submitting your requirements. I have officially started working on the project and will keep you updated on my progress. Please let me know if you have any additional questions or details in the meantime!",
+        sender: { connect: { id: userId } },
+        recipient: { connect: { id: order.buyerId } },
+        order: { connect: { id: order.id } },
+      },
+    });
+
+    // Create notification for buyer
+    await prisma.notification.create({
+      data: {
+        userId: order.buyerId,
+        type: "ORDER_RECEIVED",
+        title: "Project Started",
+        message: `${order.gig.createdBy?.fullName || "The seller"} has started working on your order #${order.id}.`,
+        referenceId: order.id,
+        referenceType: "ORDER",
+      },
+    });
+
+    return res.status(200).json({
+      message: "Order started successfully.",
+      order: updatedOrder,
+    });
+  } catch (error) {
+    console.error("Start work error:", error);
+    res.status(500).json({ error: "Failed to start working on order" });
   }
 };

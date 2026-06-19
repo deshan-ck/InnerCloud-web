@@ -5,8 +5,9 @@ import {
   useStripe,
   useElements,
 } from "@stripe/react-stripe-js";
+import { FiAlertCircle, FiCheckCircle, FiLoader } from "react-icons/fi";
 
-export default function CheckoutForm() {
+export default function CheckoutForm({ gigPrice }) {
   const stripe = useStripe();
   const elements = useElements();
 
@@ -49,26 +50,19 @@ export default function CheckoutForm() {
     e.preventDefault();
 
     if (!stripe || !elements) {
-      // Stripe.js has not yet loaded.
-      // Make sure to disable form submission until Stripe.js has loaded.
       return;
     }
 
     setIsLoading(true);
+    setMessage(null);
 
     const { error } = await stripe.confirmPayment({
       elements,
       confirmParams: {
-        // Make sure to change this to your payment completion page
         return_url: "http://localhost:3000/success",
       },
     });
 
-    // This point will only be reached if there is an immediate error when
-    // confirming the payment. Otherwise, your customer will be redirected to
-    // your `return_url`. For some payment methods like iDEAL, your customer will
-    // be redirected to an intermediate site first to authorize the payment, then
-    // redirected to the `return_url`.
     if (error.type === "card_error" || error.type === "validation_error") {
       setMessage(error.message);
     } else {
@@ -82,24 +76,63 @@ export default function CheckoutForm() {
     layout: "tabs",
   };
 
+  const totalVal = gigPrice ? gigPrice : 0;
+
+  const getMessageAlert = () => {
+    if (!message) return null;
+    const lower = message.toLowerCase();
+    if (lower.includes("succeeded") || lower.includes("success")) {
+      return (
+        <div id="payment-message" className="flex items-center gap-2 p-3.5 bg-green-50 border border-green-200 text-green-700 rounded-xl text-xs font-semibold">
+          <FiCheckCircle className="w-4.5 h-4.5 flex-shrink-0 text-green-600" />
+          <span>{message}</span>
+        </div>
+      );
+    }
+    if (lower.includes("processing") || lower.includes("waiting")) {
+      return (
+        <div id="payment-message" className="flex items-center gap-2 p-3.5 bg-blue-50 border border-blue-200 text-blue-700 rounded-xl text-xs font-semibold">
+          <FiLoader className="w-4.5 h-4.5 animate-spin flex-shrink-0 text-blue-600" />
+          <span>{message}</span>
+        </div>
+      );
+    }
+    return (
+      <div id="payment-message" className="flex items-center gap-2 p-3.5 bg-red-50 border border-red-200 text-red-700 rounded-xl text-xs font-semibold">
+        <FiAlertCircle className="w-4.5 h-4.5 flex-shrink-0 text-red-600" />
+        <span>{message}</span>
+      </div>
+    );
+  };
+
   return (
-    <form id="payment-form" onSubmit={handleSubmit} className="w-96">
-      <LinkAuthenticationElement
-        id="link-authentication-element"
-        onChange={(e) => setEmail(e.target.value)}
-      />
-      <PaymentElement id="payment-element" options={paymentElementOptions} />
+    <form id="payment-form" onSubmit={handleSubmit} className="w-full space-y-4">
+      <div className="space-y-3">
+        <LinkAuthenticationElement
+          id="link-authentication-element"
+          onChange={(e) => setEmail(e.target.value)}
+        />
+        <PaymentElement id="payment-element" options={paymentElementOptions} />
+      </div>
+
       <button
         disabled={isLoading || !stripe || !elements}
         id="submit"
-        className="border   text-lg font-semibold px-5 py-3   border-[#F97316] bg-[#F97316] hover:bg-[#EA580C] text-white rounded-md mt-5 w-full transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+        className="w-full py-2.5 px-4 bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-bold rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center shadow-sm"
       >
         <span id="button-text">
-          {isLoading ? <div className="spinner" id="spinner"></div> : "Pay now"}
+          {isLoading ? (
+            <span className="flex items-center gap-2">
+              <FiLoader className="w-4 h-4 animate-spin" />
+              <span>Processing...</span>
+            </span>
+          ) : (
+            `Authorize & Pay (LKR ${totalVal.toLocaleString()})`
+          )}
         </span>
       </button>
-      {/* Show any error or success messages */}
-      {message && <div id="payment-message">{message}</div>}
+
+      {getMessageAlert()}
     </form>
   );
 }

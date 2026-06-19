@@ -2,8 +2,17 @@ import { PrismaClient } from "@prisma/client";
 import multer from "multer";
 import path from "path";
 import fs from "fs";
+import Stripe from "stripe";
+import {
+  logAuditEvent,
+  AuditEvents,
+  getClientInfo,
+} from "../utils/auditLogger.js";
+import { sendAccountSuspendedEmail } from "../utils/emailService.js";
+import { recalculateFreelancerStats } from "./FreelancerController.js";
 
 const prisma = new PrismaClient();
+const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
 
 // Evidence file upload configuration
 const storage = multer.diskStorage({
@@ -100,7 +109,7 @@ export const createDispute = async (req, res) => {
     const dispute = await prisma.dispute.create({
       data: {
         orderId: parseInt(orderId),
-        raisedBy: userId,
+        buyerId: userId,
         category,
         description,
         evidenceFiles,
@@ -112,6 +121,37 @@ export const createDispute = async (req, res) => {
     await prisma.orders.update({
       where: { id: parseInt(orderId) },
       data: { status: "DISPUTED" },
+    });
+
+    // Notify the dispute creator
+    await prisma.notification.create({
+      data: {
+        userId: userId,
+        type: "DISPUTE_OPENED",
+        title: "Dispute Opened Successfully",
+        message: `You have successfully opened a dispute for Order #${orderId}. Our administration team is reviewing the case.`,
+        referenceId: parseInt(orderId),
+        referenceType: "DISPUTE",
+      },
+    });
+
+    // Notify the opposite party
+    const oppositePartyId = isFreelancer ? order.buyerId : order.gig.userId;
+    const creatorUser = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { fullName: true }
+    });
+    const creatorName = creatorUser?.fullName || "A party";
+
+    await prisma.notification.create({
+      data: {
+        userId: oppositePartyId,
+        type: "DISPUTE_OPENED",
+        title: "Dispute Raised Against You",
+        message: `${creatorName} has raised a dispute for Order #${orderId}. Please review the statements and file a response immediately.`,
+        referenceId: parseInt(orderId),
+        referenceType: "DISPUTE",
+      },
     });
 
     res.json({
@@ -249,7 +289,24 @@ export const getDisputeDetails = async (req, res) => {
       return res.status(403).json({ error: "Access denied" });
     }
 
-    res.json({ dispute });
+    // Fetch workspace chat messages for the order
+    const messages = await prisma.message.findMany({
+      where: { orderId: dispute.orderId },
+      orderBy: { createdAt: "asc" },
+      include: {
+        sender: {
+          select: {
+            id: true,
+            fullName: true,
+            username: true,
+            profileImage: true,
+            role: true,
+          }
+        }
+      }
+    });
+
+    res.json({ dispute, messages });
   } catch (error) {
     console.error("Get dispute details error:", error);
     res.status(500).json({ error: "Failed to fetch dispute details" });
@@ -332,10 +389,17 @@ export const resolveDispute = async (req, res) => {
   try {
     const { id } = req.params;
     const userId = req.userId;
-    const { resolution } = req.body;
+    const { 
+      resolution, 
+      resolutionAction = "NO_FINANCIAL_ACTION",
+      penaltyType = "NONE",
+      penaltyTarget = "SELLER",
+      reductionPercentage = 0,
+      suspensionReason = ""
+    } = req.body;
 
     if (!resolution) {
-      return res.status(400).json({ error: "Resolution is required" });
+      return res.status(400).json({ error: "Resolution details are required" });
     }
 
     // Check admin role
@@ -350,6 +414,13 @@ export const resolveDispute = async (req, res) => {
 
     const dispute = await prisma.dispute.findUnique({
       where: { id: parseInt(id) },
+      include: {
+        order: {
+          include: {
+            gig: true,
+          }
+        }
+      }
     });
 
     if (!dispute) {
@@ -360,6 +431,122 @@ export const resolveDispute = async (req, res) => {
       return res.status(400).json({ error: "Dispute already resolved/closed" });
     }
 
+    const buyerId = dispute.order.buyerId;
+    const sellerId = dispute.order.gig.userId;
+    const orderId = dispute.orderId;
+
+    // 1. FINANCIAL ACTIONS EXECUTION
+    if (resolutionAction === "REFUND_BUYER") {
+      // Refund the payment and cancel order
+      await prisma.orders.update({
+        where: { id: orderId },
+        data: {
+          status: "CANCELLED",
+          cancelledAt: new Date(),
+          cancellationReason: `Resolved via dispute: ${resolution}`
+        }
+      });
+
+      if (dispute.order.paymentIntent) {
+        try {
+          await stripe.refunds.create({
+            payment_intent: dispute.order.paymentIntent,
+          });
+        } catch (stripeErr) {
+          console.error("Stripe refund failed during dispute resolution:", stripeErr.message);
+        }
+      }
+    } else if (resolutionAction === "RELEASE_SELLER") {
+      // Complete order and release funds to seller
+      await prisma.orders.update({
+        where: { id: orderId },
+        data: {
+          status: "ACCEPTED",
+          isCompleted: true,
+          acceptedAt: new Date()
+        }
+      });
+      // Recalculate stats for freelancer
+      await recalculateFreelancerStats(sellerId);
+    }
+
+    // 2. PENALTY ACTIONS EXECUTION
+    const targetUserId = penaltyTarget === "BUYER" ? buyerId : sellerId;
+
+    if (penaltyType === "TEMP_SUSPEND" || penaltyType === "PERM_SUSPEND") {
+      const durationText = penaltyType === "TEMP_SUSPEND" ? "1 week temporary suspension" : "permanent suspension";
+      const reason = suspensionReason || `Suspended due to dispute ticket #${id} resolution. Action: ${durationText}.`;
+
+      const targetUser = await prisma.user.findUnique({
+        where: { id: targetUserId }
+      });
+
+      if (targetUser && targetUser.role !== "ADMIN") {
+        await prisma.user.update({
+          where: { id: targetUserId },
+          data: {
+            accountStatus: "SUSPENDED",
+            suspendedAt: new Date(),
+            suspendedBy: userId,
+            suspensionReason: reason,
+          }
+        });
+
+        // Send suspension email
+        try {
+          await sendAccountSuspendedEmail(
+            targetUser.email,
+            targetUser.fullName || targetUser.email,
+            reason
+          );
+        } catch (emailErr) {
+          console.error("Failed to send suspension email:", emailErr);
+        }
+
+        // Log audit event
+        try {
+          const { ipAddress, userAgent } = getClientInfo(req);
+          await logAuditEvent({
+            eventType: AuditEvents.ACCOUNT_SUSPENDED,
+            userId: targetUserId,
+            ipAddress,
+            userAgent,
+            details: `Account suspended by admin resolve-dispute. Reason: ${reason}`,
+            performedBy: userId,
+          });
+        } catch (auditErr) {
+          console.error("Failed to log audit event:", auditErr);
+        }
+      }
+    } else if (penaltyType === "REDUCE_RATING" && penaltyTarget === "SELLER") {
+      // Fetch average reviews rating and add dynamic penalty amount to FreelancerProfile
+      const averageRatingAggregate = await prisma.reviews.aggregate({
+        where: {
+          gig: { userId: sellerId }
+        },
+        _avg: { rating: true }
+      });
+      const baseAverageRating = averageRatingAggregate._avg.rating || 0;
+      const penaltyAmount = baseAverageRating * (parseFloat(reductionPercentage) / 100);
+
+      await prisma.freelancerProfile.upsert({
+        where: { userId: sellerId },
+        update: {
+          ratingPenalty: {
+            increment: penaltyAmount
+          }
+        },
+        create: {
+          userId: sellerId,
+          ratingPenalty: penaltyAmount
+        }
+      });
+
+      // Apply recalculation incorporating ratingPenalty
+      await recalculateFreelancerStats(sellerId);
+    }
+
+    // 3. RESOLVE TICKET
     const updated = await prisma.dispute.update({
       where: { id: parseInt(id) },
       data: {
@@ -369,6 +556,30 @@ export const resolveDispute = async (req, res) => {
         resolvedAt: new Date(),
       },
     });
+
+    // 4. NOTIFY BOTH PARTIES OF THE RESOLUTION
+    const notificationPayloads = [
+      {
+        userId: buyerId,
+        type: "DISPUTE_OPENED",
+        title: "Dispute Resolved by Admin",
+        message: `The dispute for Order #${orderId} has been resolved by Admin. Financial Action: ${resolutionAction}. Resolution: ${resolution}`,
+        referenceId: orderId,
+        referenceType: "DISPUTE",
+      },
+      {
+        userId: sellerId,
+        type: "DISPUTE_OPENED",
+        title: "Dispute Resolved by Admin",
+        message: `The dispute for Order #${orderId} has been resolved by Admin. Financial Action: ${resolutionAction}. Resolution: ${resolution}`,
+        referenceId: orderId,
+        referenceType: "DISPUTE",
+      }
+    ];
+
+    for (const payload of notificationPayloads) {
+      await prisma.notification.create({ data: payload });
+    }
 
     res.json({
       message: "Dispute resolved successfully",
@@ -449,10 +660,52 @@ export const updateDisputeStatus = async (req, res) => {
       return res.status(403).json({ error: "Admin access required" });
     }
 
+    const dispute = await prisma.dispute.findUnique({
+      where: { id: parseInt(id) },
+      include: {
+        order: {
+          include: {
+            gig: true,
+          }
+        }
+      }
+    });
+
+    if (!dispute) {
+      return res.status(404).json({ error: "Dispute not found" });
+    }
+
     const updated = await prisma.dispute.update({
       where: { id: parseInt(id) },
       data: { status },
     });
+
+    // Notify both buyer and seller
+    const buyerId = dispute.order.buyerId;
+    const sellerId = dispute.order.gig.userId;
+
+    const notificationPayloads = [
+      {
+        userId: buyerId,
+        type: "DISPUTE_OPENED",
+        title: "Dispute Status Updated",
+        message: `The dispute status for Order #${dispute.orderId} has been updated to "${status}".`,
+        referenceId: dispute.orderId,
+        referenceType: "DISPUTE",
+      },
+      {
+        userId: sellerId,
+        type: "DISPUTE_OPENED",
+        title: "Dispute Status Updated",
+        message: `The dispute status for Order #${dispute.orderId} has been updated to "${status}".`,
+        referenceId: dispute.orderId,
+        referenceType: "DISPUTE",
+      }
+    ];
+
+    for (const payload of notificationPayloads) {
+      await prisma.notification.create({ data: payload });
+    }
 
     res.json({
       message: "Dispute status updated successfully",

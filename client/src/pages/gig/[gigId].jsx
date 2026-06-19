@@ -1,6 +1,7 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import Pricing from "../../components/Gigs/Pricing";
 import Details from "../../components/Gigs/Details";
+import ChatPopup from "../../components/Messages/ChatPopup";
 import { useRouter } from "next/router";
 import axios from "axios";
 import {
@@ -14,6 +15,8 @@ function Gig() {
   const router = useRouter();
   const { gigId } = router.query;
   const [{ gigData, userInfo }, dispatch] = useStateProvider();
+  const [showChatPopup, setShowChatPopup] = useState(false);
+
   useEffect(() => {
     dispatch({ type: reducerCases.SET_GIG_DATA, gigData: undefined });
   }, [dispatch]);
@@ -49,9 +52,16 @@ function Gig() {
   }, [dispatch, gigId, userInfo]);
 
   return (
-    <div className="grid grid-cols-3 mx-32 gap-20">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col lg:flex-row gap-12 items-start relative">
       <Details />
-      <Pricing />
+      <Pricing onContactClick={() => setShowChatPopup(true)} />
+      {showChatPopup && userInfo && (
+        <ChatPopup
+          gigId={gigId}
+          seller={gigData?.createdBy}
+          onClose={() => setShowChatPopup(false)}
+        />
+      )}
     </div>
   );
 }

@@ -148,6 +148,9 @@ export const login = async (req, res, next) => {
 
     const user = await prisma.user.findUnique({
       where: { email },
+      include: {
+        freelancerProfile: true,
+      },
     });
 
     if (!user) {
@@ -284,6 +287,8 @@ export const login = async (req, res, next) => {
         phone: user.phone,
         isProfileSet: user.isProfileInfoSet,
         isOrganization: user.isOrganization,
+        verificationStatus: user.freelancerProfile?.verificationStatus || "UNVERIFIED",
+        rejectionReason: user.freelancerProfile?.rejectionReason || null,
       },
       message: "Login successful",
     });
@@ -659,6 +664,9 @@ export const getUserInfo = async (req, res, next) => {
         where: {
           id: req.userId,
         },
+        include: {
+          freelancerProfile: true,
+        },
       });
 
       if (!user) {
@@ -688,6 +696,8 @@ export const getUserInfo = async (req, res, next) => {
           organizationWebsite: user.organizationWebsite,
           industry: user.industry,
           companySize: user.companySize,
+          verificationStatus: user.freelancerProfile?.verificationStatus || "UNVERIFIED",
+          rejectionReason: user.freelancerProfile?.rejectionReason || null,
           createdAt: user.createdAt,
         },
       });

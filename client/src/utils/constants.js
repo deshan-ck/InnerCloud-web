@@ -41,6 +41,7 @@ export const GET_MESSAGES = `${MESSAGES_ROUTES}/get-messages`;
 export const ADD_MESSAGE = `${MESSAGES_ROUTES}/add-message`;
 export const GET_UNREAD_MESSAGES = `${MESSAGES_ROUTES}/unread-messages`;
 export const MARK_AS_READ_ROUTE = `${MESSAGES_ROUTES}/mark-as-read`;
+export const GET_CONVERSATIONS = `${MESSAGES_ROUTES}/get-conversations`;
 
 export const GET_SELLER_DASHBOARD_DATA = `${DASHBOARD_DATA_ROUTES}/seller`;
 
@@ -73,6 +74,9 @@ export const REQUEST_REVISION_ROUTE = (id) => `${ORDER_MANAGEMENT_ROUTES}/${id}/
 export const GET_REVISIONS_ROUTE = (id) => `${ORDER_MANAGEMENT_ROUTES}/${id}/revisions`;
 export const ACCEPT_DELIVERY_ROUTE = (id) => `${ORDER_MANAGEMENT_ROUTES}/${id}/accept`;
 export const UPDATE_ORDER_STATUS_ROUTE = (id) => `${ORDER_MANAGEMENT_ROUTES}/${id}/status`;
+export const SUBMIT_REQUIREMENTS_ROUTE = (id) => `${ORDER_MANAGEMENT_ROUTES}/${id}/submit-requirements`;
+export const EXTEND_REVIEW_TIME_ROUTE = (id) => `${ORDER_MANAGEMENT_ROUTES}/${id}/extend-review-time`;
+export const START_WORK_ROUTE = (id) => `${ORDER_MANAGEMENT_ROUTES}/${id}/start-work`;
 
 // Dispute Routes
 export const CREATE_DISPUTE_ROUTE = `${DISPUTE_ROUTES}`;

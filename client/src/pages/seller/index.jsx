@@ -12,7 +12,7 @@ import React, { useEffect, useState } from "react";
 import { 
   FiBriefcase, FiShoppingBag, FiMail, FiFolder, FiUser, 
   FiDollarSign, FiTrendingUp, FiCalendar, FiStar,
-  FiArrowRight, FiEdit, FiEye
+  FiArrowRight, FiEdit, FiEye, FiShield
 } from "react-icons/fi";
 
 function Index() {
@@ -87,6 +87,47 @@ function Index() {
                 </span>
               </div>
             </div>
+
+            {/* Verification Status Warning/Notice Banner */}
+            {userInfo && userInfo.verificationStatus !== "VERIFIED" && (
+              <div className="relative overflow-hidden bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+                <div className="flex items-start gap-4">
+                  <div className={`p-3 rounded-xl text-white shadow-md flex-shrink-0 ${
+                    userInfo.verificationStatus === "PENDING"
+                      ? "bg-blue-600 animate-pulse"
+                      : userInfo.verificationStatus === "REJECTED"
+                      ? "bg-rose-500"
+                      : "bg-amber-500"
+                  }`}>
+                    <FiShield className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="font-extrabold text-slate-950 text-sm">
+                      {userInfo.verificationStatus === "PENDING"
+                        ? "Seller Account Verification Pending"
+                        : userInfo.verificationStatus === "REJECTED"
+                        ? "Verification Request Rejected"
+                        : "Freelancer Account Verification Required"}
+                    </h3>
+                    <p className="text-slate-500 text-xs mt-1 max-w-2xl leading-relaxed">
+                      {userInfo.verificationStatus === "PENDING"
+                        ? "Your identity document verification request is currently under review by our compliance team. This process typically takes up to 24 hours. Once verified, you will be able to create Gigs and apply to buyer requests."
+                        : userInfo.verificationStatus === "REJECTED"
+                        ? `Your verification request was rejected. Reason: ${userInfo.rejectionReason || "Please review your documents."} Please click below to update your profile or documents and resubmit.`
+                        : "To start listing your services (Gigs) or bidding on job requests, you must complete your freelancer profile details and submit a valid identity document (NIC/Passport/Driving License) for admin verification."}
+                    </p>
+                  </div>
+                </div>
+                {userInfo.verificationStatus !== "PENDING" && (
+                  <button
+                    onClick={() => router.push("/seller/freelancer-profile")}
+                    className="bg-[#F97316] hover:bg-[#EA580C] text-white font-extrabold px-5 py-2.5 rounded-xl shadow-sm text-xs transition-all flex-shrink-0"
+                  >
+                    Verify Account
+                  </button>
+                )}
+              </div>
+            )}
 
             {/* Profile Banner */}
             <div className="relative overflow-hidden bg-gradient-to-r from-slate-900 via-slate-800 to-slate-950 rounded-2xl shadow-xl p-6 sm:p-8 text-white border border-slate-800">

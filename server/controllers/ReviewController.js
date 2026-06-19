@@ -1,11 +1,13 @@
 import { PrismaClient } from "@prisma/client";
+import { recalculateFreelancerStats } from "./FreelancerController.js";
+
 const prisma = new PrismaClient();
 
 // Submit review after order completion
 export const submitReview = async (req, res) => {
   try {
     const userId = req.userId;
-    const { gigId, orderId, rating, reviewText } = req.body;
+    const { gigId, orderId, rating, reviewText, privateFeedback } = req.body;
 
     if (!gigId || !orderId || !rating) {
       return res.status(400).json({ 
@@ -64,8 +66,14 @@ export const submitReview = async (req, res) => {
         orderId: parseInt(orderId),
         rating: parseFloat(rating),
         reviewText: reviewText || "",
+        privateFeedback: privateFeedback || null,
       },
     });
+
+    // Update freelancer profile stats
+    if (order.gig?.userId) {
+      await recalculateFreelancerStats(order.gig.userId);
+    }
 
     res.json({
       message: "Review submitted successfully",
@@ -224,6 +232,7 @@ export const updateReview = async (req, res) => {
 
     const review = await prisma.reviews.findUnique({
       where: { id: parseInt(id) },
+      include: { gig: true },
     });
 
     if (!review) {
@@ -258,6 +267,11 @@ export const updateReview = async (req, res) => {
       },
     });
 
+    // Update freelancer profile stats
+    if (review.gig?.userId) {
+      await recalculateFreelancerStats(review.gig.userId);
+    }
+
     res.json({
       message: "Review updated successfully",
       review: updated,
@@ -276,6 +290,7 @@ export const deleteReview = async (req, res) => {
 
     const review = await prisma.reviews.findUnique({
       where: { id: parseInt(id) },
+      include: { gig: true },
     });
 
     if (!review) {
@@ -299,6 +314,11 @@ export const deleteReview = async (req, res) => {
     await prisma.reviews.delete({
       where: { id: parseInt(id) },
     });
+
+    // Update freelancer profile stats
+    if (review.gig?.userId) {
+      await recalculateFreelancerStats(review.gig.userId);
+    }
 
     res.json({ message: "Review deleted successfully" });
   } catch (error) {

@@ -268,9 +268,17 @@ function JobRequestDetails() {
                   onClick={() => handleViewBuyerProfile(request.buyerId)}
                   className="flex items-center gap-2 cursor-pointer group"
                 >
-                  <div className="w-8 h-8 rounded-full bg-orange-100 flex items-center justify-center font-bold text-xs text-[#F97316] group-hover:ring-2 group-hover:ring-[#F97316] transition-all">
-                    {request.buyer?.fullName?.[0]?.toUpperCase() || request.buyer?.email?.[0]?.toUpperCase() || "B"}
-                  </div>
+                  {request.buyer?.profileImage ? (
+                    <img
+                      src={`${HOST}/${request.buyer.profileImage}`}
+                      alt={request.buyer.fullName || "Buyer"}
+                      className="w-8 h-8 rounded-full object-cover border border-gray-200 group-hover:ring-2 group-hover:ring-[#F97316] transition-all"
+                    />
+                  ) : (
+                    <div className="w-8 h-8 rounded-full bg-orange-100 flex items-center justify-center font-bold text-xs text-[#F97316] group-hover:ring-2 group-hover:ring-[#F97316] transition-all">
+                      {request.buyer?.fullName?.[0]?.toUpperCase() || request.buyer?.email?.[0]?.toUpperCase() || "B"}
+                    </div>
+                  )}
                   <span className="font-semibold text-gray-700 group-hover:text-[#F97316] transition-colors">
                     {request.buyer?.isOrganization
                       ? request.buyer.organizationName
@@ -294,31 +302,49 @@ function JobRequestDetails() {
 
                 {/* Images Gallery */}
                 {imageAttachments.length > 0 && (
-                  <div className="space-y-3">
+                  <div className="space-y-4">
                     <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wider">Image Previews</h3>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
-                      {imageAttachments.map((attachment, index) => {
-                        const fileUrl = `${HOST}/${attachment.replace(/\\/g, "/")}`;
-                        return (
-                          <div
-                            key={index}
-                            className="group relative aspect-square rounded-xl overflow-hidden bg-gray-50 border border-gray-200 shadow-sm cursor-pointer hover:shadow-md hover:border-[#F97316] transition-all"
-                            onClick={() => setLightboxImage(fileUrl)}
-                          >
-                            <img
-                              src={fileUrl}
-                              alt={`Attachment ${index + 1}`}
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                            />
-                            <div className="absolute inset-0 bg-black bg-opacity-0 group-hover:bg-opacity-20 flex items-center justify-center transition-all">
-                              <span className="bg-white text-xs font-bold text-gray-800 px-2.5 py-1.5 rounded-lg shadow opacity-0 group-hover:opacity-100 transition-opacity">
-                                View Image
-                              </span>
+                    {imageAttachments.length === 1 ? (
+                      <div
+                        className="group relative w-64 h-64 md:w-80 md:h-80 rounded-xl overflow-hidden bg-gray-50 border border-gray-200 cursor-pointer shadow-sm hover:shadow hover:border-[#F97316] transition-all"
+                        onClick={() => setLightboxImage(`${HOST}/${imageAttachments[0].replace(/\\/g, "/")}`)}
+                      >
+                        <img
+                          src={`${HOST}/${imageAttachments[0].replace(/\\/g, "/")}`}
+                          alt="Attachment preview"
+                          className="w-full h-full object-cover group-hover:scale-[1.01] transition-transform duration-300"
+                        />
+                        <div className="absolute inset-0 bg-black bg-opacity-0 group-hover:bg-opacity-10 flex items-center justify-center transition-all">
+                          <span className="bg-white text-xs font-bold text-gray-800 px-3 py-2 rounded-xl shadow opacity-0 group-hover:opacity-100 transition-opacity">
+                            Click to Zoom
+                          </span>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        {imageAttachments.map((attachment, index) => {
+                          const fileUrl = `${HOST}/${attachment.replace(/\\/g, "/")}`;
+                          return (
+                            <div
+                              key={index}
+                              className="group relative aspect-square w-full rounded-xl overflow-hidden bg-gray-50 border border-gray-200 cursor-pointer shadow-sm hover:shadow hover:border-[#F97316] transition-all"
+                              onClick={() => setLightboxImage(fileUrl)}
+                            >
+                              <img
+                                src={fileUrl}
+                                alt={`Attachment ${index + 1}`}
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                              />
+                              <div className="absolute inset-0 bg-black bg-opacity-0 group-hover:bg-opacity-10 flex items-center justify-center transition-all">
+                                <span className="bg-white text-xs font-bold text-gray-800 px-2.5 py-1.5 rounded-lg shadow opacity-0 group-hover:opacity-100 transition-opacity">
+                                  Zoom Preview
+                                </span>
+                              </div>
                             </div>
-                          </div>
-                        );
-                      })}
-                    </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -444,6 +470,22 @@ function JobRequestDetails() {
                     <p className="text-xs text-orange-800 font-medium leading-relaxed">
                       You are logged in as a buyer. Only registered freelancer profiles can apply to public requests.
                     </p>
+                  </div>
+                ) : userInfo?.verificationStatus !== "VERIFIED" ? (
+                  <div className="bg-amber-50 border border-amber-100 p-4 rounded-xl text-center">
+                    <FiAlertCircle className="w-6 h-6 text-amber-600 mx-auto mb-2" />
+                    <p className="text-xs text-amber-800 font-extrabold leading-relaxed">
+                      Verification Required
+                    </p>
+                    <p className="text-[10px] text-amber-700 mt-1 leading-relaxed">
+                      Your seller account is not verified yet. Please go to your profile page, complete setup, and upload your identity document for review.
+                    </p>
+                    <button
+                      onClick={() => router.push("/seller/freelancer-profile")}
+                      className="mt-3 w-full bg-amber-600 hover:bg-amber-700 text-white py-2 px-3 rounded-lg text-xs font-bold transition-all shadow-sm"
+                    >
+                      Verify Now
+                    </button>
                   </div>
                 ) : hasApplied ? (
                   <>

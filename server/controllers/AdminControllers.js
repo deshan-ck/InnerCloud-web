@@ -434,3 +434,317 @@ export const getAuditLogs = async (req, res) => {
     return res.status(500).json({ error: "Internal Server Error" });
   }
 };
+
+/**
+ * Get all orders (Admin only)
+ */
+export const getAllOrders = async (req, res) => {
+  try {
+    const { page = 1, pageSize = 20, status, search } = req.query;
+
+    const where = {};
+
+    if (status) {
+      where.status = status;
+    }
+
+    if (search) {
+      const searchInt = parseInt(search);
+      where.OR = [
+        { gig: { title: { contains: search, mode: "insensitive" } } },
+        { buyer: { fullName: { contains: search, mode: "insensitive" } } },
+        { buyer: { username: { contains: search, mode: "insensitive" } } },
+        { gig: { createdBy: { fullName: { contains: search, mode: "insensitive" } } } },
+        { gig: { createdBy: { username: { contains: search, mode: "insensitive" } } } },
+        ...(!isNaN(searchInt) ? [{ id: searchInt }] : []),
+      ];
+    }
+
+    const [orders, total, totalCount, activeCount, successfulCount, unsuccessfulCount, totalVolumeResult] = await Promise.all([
+      prisma.orders.findMany({
+        where,
+        include: {
+          buyer: {
+            select: {
+              id: true,
+              email: true,
+              username: true,
+              fullName: true,
+              profileImage: true,
+            },
+          },
+          gig: {
+            include: {
+              createdBy: {
+                select: {
+                  id: true,
+                  email: true,
+                  username: true,
+                  fullName: true,
+                  profileImage: true,
+                },
+              },
+            },
+          },
+        },
+        orderBy: { createdAt: "desc" },
+        skip: (parseInt(page) - 1) * parseInt(pageSize),
+        take: parseInt(pageSize),
+      }),
+      prisma.orders.count({ where }),
+      prisma.orders.count(),
+      prisma.orders.count({
+        where: {
+          status: {
+            in: ["PENDING", "IN_PROGRESS", "DELIVERED", "REVISION_REQUESTED", "DISPUTED"],
+          },
+        },
+      }),
+      prisma.orders.count({ where: { status: "ACCEPTED" } }),
+      prisma.orders.count({ where: { status: "CANCELLED" } }),
+      prisma.orders.aggregate({
+        _sum: {
+          price: true,
+        },
+      }),
+    ]);
+
+    return res.status(200).json({
+      orders,
+      pagination: {
+        total,
+        page: parseInt(page),
+        pageSize: parseInt(pageSize),
+        totalPages: Math.ceil(total / parseInt(pageSize)),
+      },
+      stats: {
+        totalOrders: totalCount,
+        activeOrders: activeCount,
+        successfulOrders: successfulCount,
+        unsuccessfulOrders: unsuccessfulCount,
+        totalVolume: totalVolumeResult._sum.price || 0,
+      },
+    });
+  } catch (error) {
+    console.error("Get all orders admin error:", error);
+    return res.status(500).json({ error: "Internal Server Error" });
+  }
+};
+
+/**
+ * Get platform earnings statistics (Admin only)
+ */
+export const getEarningsStats = async (req, res) => {
+  try {
+    const COMMISSION_RATE = 0.20; // 20% Platform Fee
+
+    const successfulAggregation = await prisma.orders.aggregate({
+      where: { status: "ACCEPTED" },
+      _sum: { price: true },
+    });
+
+    const pendingAggregation = await prisma.orders.aggregate({
+      where: {
+        status: {
+          in: ["PENDING", "IN_PROGRESS", "DELIVERED", "REVISION_REQUESTED", "DISPUTED"],
+        },
+      },
+      _sum: { price: true },
+    });
+
+    const cancelledAggregation = await prisma.orders.aggregate({
+      where: { status: "CANCELLED" },
+      _sum: { price: true },
+    });
+
+    const totalVolume = successfulAggregation._sum.price || 0;
+    const pendingVolume = pendingAggregation._sum.price || 0;
+    const cancelledVolume = cancelledAggregation._sum.price || 0;
+
+    const totalEarnings = totalVolume * COMMISSION_RATE;
+    const pendingEarnings = pendingVolume * COMMISSION_RATE;
+    const lostEarnings = cancelledVolume * COMMISSION_RATE;
+
+    const completedOrders = await prisma.orders.findMany({
+      where: { status: "ACCEPTED" },
+      select: {
+        price: true,
+        createdAt: true,
+      },
+      orderBy: { createdAt: "desc" },
+    });
+
+    const monthlyBreakdownMap = {};
+    completedOrders.forEach((order) => {
+      const date = new Date(order.createdAt);
+      const year = date.getFullYear();
+      const month = date.getMonth();
+      const key = `${year}-${String(month + 1).padStart(2, "0")}`;
+      
+      if (!monthlyBreakdownMap[key]) {
+        monthlyBreakdownMap[key] = {
+          month: key,
+          volume: 0,
+          earnings: 0,
+          ordersCount: 0,
+        };
+      }
+      monthlyBreakdownMap[key].volume += order.price;
+      monthlyBreakdownMap[key].earnings += order.price * COMMISSION_RATE;
+      monthlyBreakdownMap[key].ordersCount += 1;
+    });
+
+    const monthlyBreakdown = Object.values(monthlyBreakdownMap).sort((a, b) => b.month.localeCompare(a.month));
+
+    const recentCompletedOrders = await prisma.orders.findMany({
+      where: { status: "ACCEPTED" },
+      include: {
+        buyer: {
+          select: {
+            fullName: true,
+            username: true,
+          },
+        },
+        gig: {
+          select: {
+            title: true,
+            createdBy: {
+              select: {
+                fullName: true,
+                username: true,
+              },
+            },
+          },
+        },
+      },
+      orderBy: { acceptedAt: "desc" },
+      take: 10,
+    });
+
+    return res.status(200).json({
+      stats: {
+        totalVolume,
+        totalEarnings,
+        pendingVolume,
+        pendingEarnings,
+        lostEarnings,
+      },
+      monthlyBreakdown,
+      recentCompletedOrders,
+    });
+  } catch (error) {
+    console.error("Get earnings stats error:", error);
+    return res.status(500).json({ error: "Internal Server Error" });
+  }
+};
+
+/**
+ * Get pending seller verifications (Admin only)
+ */
+export const getPendingVerifications = async (req, res) => {
+  try {
+    const pendingVerifications = await prisma.freelancerProfile.findMany({
+      where: {
+        verificationStatus: "PENDING",
+      },
+      include: {
+        user: {
+          select: {
+            id: true,
+            email: true,
+            username: true,
+            fullName: true,
+            profileImage: true,
+            description: true,
+            createdAt: true,
+          },
+        },
+      },
+      orderBy: {
+        updatedAt: "asc",
+      },
+    });
+
+    return res.status(200).json({ pendingVerifications });
+  } catch (error) {
+    console.error("Get pending verifications error:", error);
+    return res.status(500).json({ error: "Internal Server Error" });
+  }
+};
+
+/**
+ * Resolve seller verification (Admin only)
+ */
+export const resolveVerification = async (req, res) => {
+  try {
+    const { userId } = req.params;
+    const { action, reason } = req.body;
+
+    const targetUserId = parseInt(userId);
+    if (isNaN(targetUserId)) {
+      return res.status(400).json({ error: "Invalid User ID" });
+    }
+
+    if (!["VERIFY", "REJECT"].includes(action)) {
+      return res.status(400).json({ error: "Invalid action. Must be VERIFY or REJECT." });
+    }
+
+    if (action === "REJECT" && (!reason || reason.trim() === "")) {
+      return res.status(400).json({ error: "Rejection reason is required when rejecting verification." });
+    }
+
+    const profile = await prisma.freelancerProfile.findUnique({
+      where: { userId: targetUserId },
+      include: { user: true },
+    });
+
+    if (!profile) {
+      return res.status(404).json({ error: "Freelancer profile not found." });
+    }
+
+    let updatedStatus;
+    let rejectionReasonValue = null;
+
+    if (action === "VERIFY") {
+      updatedStatus = "VERIFIED";
+    } else {
+      updatedStatus = "REJECTED";
+      rejectionReasonValue = reason;
+    }
+
+    // Update profile
+    const updatedProfile = await prisma.freelancerProfile.update({
+      where: { userId: targetUserId },
+      data: {
+        verificationStatus: updatedStatus,
+        rejectionReason: rejectionReasonValue,
+      },
+    });
+
+    // Create Notification for the freelancer
+    const notificationTitle = action === "VERIFY" ? "Seller Account Verified" : "Verification Request Rejected";
+    const notificationMessage = action === "VERIFY"
+      ? "Congratulations! Your seller profile and identity documents have been verified. You can now list gigs and apply to buyer requests."
+      : `Your verification request was rejected. Reason: ${reason}`;
+
+    await prisma.notification.create({
+      data: {
+        userId: targetUserId,
+        type: action === "VERIFY" ? "PORTFOLIO_VERIFIED" : "PORTFOLIO_REJECTED",
+        title: notificationTitle,
+        message: notificationMessage,
+        referenceId: targetUserId,
+        referenceType: "SELLER_VERIFICATION",
+      },
+    });
+
+    return res.status(200).json({
+      message: `Seller verification resolved to ${updatedStatus} successfully.`,
+      profile: updatedProfile,
+    });
+  } catch (error) {
+    console.error("Resolve verification error:", error);
+    return res.status(500).json({ error: "Internal Server Error" });
+  }
+};
+

@@ -17,7 +17,7 @@ export const verifyToken = (req, res, next) => {
         console.log("Token verification failed:", err.message);
         return res.status(403).send("Token is not valid!");
       }
-      req.userId = payload?.userId;
+      req.userId = payload?.userId ? parseInt(payload.userId) : undefined;
       req.userRole = payload?.role;
       next();
     });

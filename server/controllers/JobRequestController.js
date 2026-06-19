@@ -170,6 +170,7 @@ export const getAllPublishedJobRequests = async (req, res) => {
             email: true,
             isOrganization: true,
             organizationName: true,
+            profileImage: true,
           }
         },
         _count: {
@@ -203,6 +204,7 @@ export const getJobRequest = async (req, res) => {
             email: true,
             isOrganization: true,
             organizationName: true,
+            profileImage: true,
           }
         },
         shortlistedFreelancers: {
@@ -491,6 +493,7 @@ export const applyToJobRequest = async (req, res) => {
             rating: true,
           }
         },
+        freelancerProfile: true,
         _count: {
           select: {
             gigs: true,
@@ -502,6 +505,10 @@ export const applyToJobRequest = async (req, res) => {
 
     if (!freelancer || freelancer.role !== "FREELANCER") {
       return res.status(403).json({ error: "Only freelancers can apply to job requests" });
+    }
+
+    if (!freelancer.freelancerProfile || freelancer.freelancerProfile.verificationStatus !== "VERIFIED") {
+      return res.status(403).json({ error: "Only verified freelancers can apply to job requests. Please complete your profile and verify your account first." });
     }
 
     // Check if already applied/shortlisted

@@ -11,6 +11,8 @@ import {
 } from "../../../utils/constants";
 import Navbar from "../../../components/Navbar";
 import Footer from "../../../components/Footer";
+import { useStateProvider } from "../../../context/StateContext";
+import ChatPopup from "../../../components/Messages/ChatPopup";
 import {
   FiBriefcase,
   FiClock,
@@ -36,6 +38,7 @@ import {
 function ViewJobRequest() {
   const router = useRouter();
   const { id } = router.query;
+  const [{ userInfo }] = useStateProvider();
   
   const [request, setRequest] = useState(null);
   const [shortlist, setShortlist] = useState([]);
@@ -44,6 +47,10 @@ function ViewJobRequest() {
   const [deleting, setDeleting] = useState(false);
   const [selecting, setSelecting] = useState(false);
   const [error, setError] = useState("");
+
+  // Chat Popup State
+  const [showChatPopup, setShowChatPopup] = useState(false);
+  const [chatSeller, setChatSeller] = useState(null);
 
   // Lightbox Preview State
   const [lightboxImage, setLightboxImage] = useState(null);
@@ -113,10 +120,19 @@ function ViewJobRequest() {
     }
   };
 
-  const handleSelectFreelancer = async (freelancerId, name) => {
+  const handleSelectFreelancer = async (freelancer, name) => {
+    if (!freelancer) return;
+    const freelancerId = freelancer.id;
+    const gigs = freelancer.gigs || [];
+
+    if (gigs.length === 0) {
+      alert("This freelancer does not have any active service listings (Gigs) yet. They must create at least one Gig before you can hire them.");
+      return;
+    }
+
     if (
       !window.confirm(
-        `Are you sure you want to select and hire ${name || "this freelancer"} for your request? This will award the contract.`
+        `Are you sure you want to select and hire ${name || "this freelancer"} for your request? This will award the contract and take you to checkout.`
       )
     ) {
       return;
@@ -129,8 +145,10 @@ function ViewJobRequest() {
         { freelancerId },
         { withCredentials: true }
       );
-      alert("Freelancer hired successfully! A contract has been created.");
-      fetchRequestAndShortlist(); // Refresh details & status
+      
+      const primaryGigId = gigs[0].id;
+      // Redirect directly to checkout
+      router.push(`/checkout?gigId=${primaryGigId}&jobRequestId=${id}`);
     } catch (err) {
       console.error("Error hiring freelancer:", err);
       alert(err.response?.data?.error || "Failed to hire freelancer. Please try again.");
@@ -318,28 +336,49 @@ function ViewJobRequest() {
 
                 {/* Images Preview Grid */}
                 {imageAttachments.length > 0 && (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                    {imageAttachments.map((attachment, index) => {
-                      const fileUrl = `${HOST}/${attachment.replace(/\\/g, "/")}`;
-                      return (
-                        <div
-                          key={index}
-                          className="group relative aspect-square rounded-xl overflow-hidden bg-gray-50 border border-gray-200 cursor-pointer shadow-sm hover:shadow hover:border-[#F97316] transition-all"
-                          onClick={() => setLightboxImage(fileUrl)}
-                        >
-                          <img
-                            src={fileUrl}
-                            alt={`Preview ${index + 1}`}
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                          />
-                          <div className="absolute inset-0 bg-black bg-opacity-0 group-hover:bg-opacity-20 flex items-center justify-center transition-all">
-                            <span className="bg-white text-[10px] font-bold text-gray-800 px-2 py-1 rounded shadow opacity-0 group-hover:opacity-100 transition-opacity">
-                              Zoom Preview
-                            </span>
-                          </div>
+                  <div className="space-y-4">
+                    <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider">Image Previews</h3>
+                    {imageAttachments.length === 1 ? (
+                      <div
+                        className="group relative w-full h-64 md:h-96 rounded-xl overflow-hidden bg-gray-50 border border-gray-200 cursor-pointer shadow-sm hover:shadow hover:border-[#F97316] transition-all"
+                        onClick={() => setLightboxImage(`${HOST}/${imageAttachments[0].replace(/\\/g, "/")}`)}
+                      >
+                        <img
+                          src={`${HOST}/${imageAttachments[0].replace(/\\/g, "/")}`}
+                          alt="Attachment preview"
+                          className="w-full h-full object-cover group-hover:scale-[1.01] transition-transform duration-300"
+                        />
+                        <div className="absolute inset-0 bg-black bg-opacity-0 group-hover:bg-opacity-10 flex items-center justify-center transition-all">
+                          <span className="bg-white text-xs font-bold text-gray-800 px-3 py-2 rounded-xl shadow opacity-0 group-hover:opacity-100 transition-opacity">
+                            Click to Zoom
+                          </span>
                         </div>
-                      );
-                    })}
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        {imageAttachments.map((attachment, index) => {
+                          const fileUrl = `${HOST}/${attachment.replace(/\\/g, "/")}`;
+                          return (
+                            <div
+                              key={index}
+                              className="group relative h-48 md:h-64 rounded-xl overflow-hidden bg-gray-50 border border-gray-200 cursor-pointer shadow-sm hover:shadow hover:border-[#F97316] transition-all"
+                              onClick={() => setLightboxImage(fileUrl)}
+                            >
+                              <img
+                                src={fileUrl}
+                                alt={`Attachment ${index + 1}`}
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                              />
+                              <div className="absolute inset-0 bg-black bg-opacity-0 group-hover:bg-opacity-10 flex items-center justify-center transition-all">
+                                <span className="bg-white text-xs font-bold text-gray-800 px-2.5 py-1.5 rounded-lg shadow opacity-0 group-hover:opacity-100 transition-opacity">
+                                  Zoom Preview
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -575,7 +614,10 @@ function ViewJobRequest() {
                       </button>
 
                       <button
-                        onClick={() => router.push(`/unread-messages`)}
+                        onClick={() => {
+                          setChatSeller(fl);
+                          setShowChatPopup(true);
+                        }}
                         className="flex-1 lg:flex-initial w-full bg-white hover:bg-orange-50/50 text-gray-700 hover:text-[#F97316] border border-gray-200 hover:border-orange-200 px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 active:scale-[0.98] shadow-sm"
                       >
                         <FiMail className="w-3.5 h-3.5" /> Contact
@@ -593,7 +635,7 @@ function ViewJobRequest() {
                         )
                       ) : (
                         <button
-                          onClick={() => handleSelectFreelancer(fl?.id, fl?.fullName || fl?.username)}
+                          onClick={() => handleSelectFreelancer(fl, fl?.fullName || fl?.username)}
                           disabled={selecting}
                           className="flex-1 lg:flex-initial w-full bg-[#F97316] hover:bg-[#EA580C] text-white px-4 py-2.5 rounded-xl text-xs font-bold transition-all shadow hover:shadow-md active:scale-[0.98] disabled:opacity-50 flex items-center justify-center gap-1.5"
                         >
@@ -1005,6 +1047,15 @@ function ViewJobRequest() {
             </button>
           </div>
         </div>
+      )}
+
+      {showChatPopup && userInfo && chatSeller && (
+        <ChatPopup
+          onClose={() => setShowChatPopup(false)}
+          gigId={chatSeller.id}
+          seller={chatSeller}
+          isUser={true}
+        />
       )}
 
       <Footer />

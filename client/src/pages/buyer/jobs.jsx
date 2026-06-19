@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { useRouter } from "next/router";
 import axios from "axios";
 import Link from "next/link";
-import { GET_JOB_REQUESTS_ROUTE } from "../../utils/constants";
+import { GET_BUYER_JOB_REQUESTS_ROUTE } from "../../utils/constants";
 
 function MyJobs() {
   const router = useRouter();
@@ -17,8 +17,8 @@ function MyJobs() {
   const fetchJobs = async () => {
     try {
       const url = filter === "ALL" 
-        ? GET_JOB_REQUESTS_ROUTE 
-        : `${GET_JOB_REQUESTS_ROUTE}?status=${filter}`;
+        ? GET_BUYER_JOB_REQUESTS_ROUTE 
+        : `${GET_BUYER_JOB_REQUESTS_ROUTE}?status=${filter}`;
       
       const response = await axios.get(url, { withCredentials: true });
       setJobs(response.data.jobRequests || []);

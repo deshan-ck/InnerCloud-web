@@ -10,6 +10,7 @@ import WhyInnerCloud from "../components/Landing/WhyInnerCloud";
 import Services from "../components/Landing/Services";
 import React, { useEffect, useState } from "react";
 import { useStateProvider } from "../context/StateContext";
+import { reducerCases } from "../context/constants";
 import axios from "axios";
 import { GET_PUBLISHED_JOB_REQUESTS_ROUTE, SEARCH_GIGS_ROUTE, HOST } from "../utils/constants";
 import { useRouter } from "next/router";
@@ -19,13 +20,30 @@ import {
 } from "react-icons/fi";
 
 function Index() {
-  const [{ userInfo, isSeller }] = useStateProvider();
+  const [{ userInfo, isSeller }, dispatch] = useStateProvider();
   const [jobRequests, setJobRequests] = useState([]);
   const [gigs, setGigs] = useState([]);
   const [loading, setLoading] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [favoriteIds, setFavoriteIds] = useState([]);
   const router = useRouter();
+
+  useEffect(() => {
+    const fetchFavoriteIds = async () => {
+      if (userInfo && !isSeller) {
+        try {
+          const { data } = await axios.get(`${HOST}/api/gigs/get-favorite-ids`, {
+            withCredentials: true,
+          });
+          setFavoriteIds(data.favoriteIds || []);
+        } catch (err) {
+          console.error("Error fetching favorite ids:", err);
+        }
+      }
+    };
+    fetchFavoriteIds();
+  }, [userInfo, isSeller]);
 
   useEffect(() => {
     console.log("Index useEffect - userInfo:", userInfo, "isSeller:", isSeller);
@@ -213,7 +231,7 @@ function Index() {
                     onClick={() => router.push(`/gig/${gig.id}`)}
                   >
                     {/* Image */}
-                    <div className="relative h-48 bg-gray-200 overflow-hidden">
+                    <div className="relative aspect-square bg-gray-200 overflow-hidden">
                       {gig.images && gig.images.length > 0 ? (
                         <img
                           src={`${HOST}/uploads/${gig.images[0]}`}
@@ -228,14 +246,40 @@ function Index() {
                           <FiBriefcase className="w-16 h-16 text-orange-400" />
                         </div>
                       )}
-                      <button
-                        onClick={(e) => {
+                       <button
+                        onClick={async (e) => {
                           e.stopPropagation();
-                          // Add to favorites functionality
+                          if (!userInfo) {
+                            dispatch({
+                              type: reducerCases.TOGGLE_LOGIN_MODAL,
+                              showLoginModal: true,
+                            });
+                            return;
+                          }
+                          try {
+                            const { data } = await axios.post(
+                              `${HOST}/api/gigs/toggle-favorite/${gig.id}`,
+                              {},
+                              { withCredentials: true }
+                            );
+                            if (data.favorited) {
+                              setFavoriteIds((prev) => [...prev, gig.id]);
+                            } else {
+                              setFavoriteIds((prev) => prev.filter((id) => id !== gig.id));
+                            }
+                          } catch (err) {
+                            console.error("Error toggling favorite:", err);
+                          }
                         }}
                         className="absolute top-3 right-3 bg-white p-2 rounded-full shadow-lg hover:bg-orange-50 transition-colors"
                       >
-                        <FiHeart className="w-4 h-4 text-gray-600 hover:text-[#F97316]" />
+                        <FiHeart
+                          className={`w-4 h-4 transition-colors ${
+                            favoriteIds.includes(gig.id)
+                              ? "text-red-500 fill-red-500"
+                              : "text-gray-600 hover:text-[#F97316]"
+                          }`}
+                        />
                       </button>
                     </div>
 
@@ -243,11 +287,11 @@ function Index() {
                     <div className="p-4">
                       {/* Seller Info */}
                       <div className="flex items-center gap-2 mb-3">
-                        {gig.createdBy?.imageName ? (
+                        {gig.createdBy?.profileImage ? (
                           <img
-                            src={gig.createdBy.imageName}
+                            src={`${HOST}/${gig.createdBy.profileImage}`}
                             alt={gig.createdBy.username}
-                            className="w-8 h-8 rounded-full"
+                            className="w-8 h-8 rounded-full object-cover"
                           />
                         ) : (
                           <div className="w-8 h-8 rounded-full bg-orange-100 flex items-center justify-center">
@@ -426,10 +470,18 @@ function Index() {
 
                         {/* Buyer Info */}
                         <div className="flex items-center gap-2 text-sm text-gray-500 mb-4">
-                          <div className="bg-orange-100 p-1 rounded-full">
-                            <FiUser className="w-3 h-3 text-[#F97316]" />
-                          </div>
-                          <span className="font-medium">
+                          {job.buyer?.profileImage ? (
+                            <img
+                              src={`${HOST}/${job.buyer.profileImage}`}
+                              alt={job.buyer?.fullName || "Buyer"}
+                              className="w-6 h-6 rounded-full object-cover border border-gray-200"
+                            />
+                          ) : (
+                            <div className="bg-orange-100 p-1 rounded-full">
+                              <FiUser className="w-3 h-3 text-[#F97316]" />
+                            </div>
+                          )}
+                          <span className="font-medium text-gray-700">
                             {job.buyer?.isOrganization
                               ? job.buyer.organizationName
                               : job.buyer?.fullName || "Anonymous"}
@@ -444,7 +496,7 @@ function Index() {
 
                       {/* Right: Attached Image Preview */}
                       {imageAttachment && (
-                        <div className="w-full md:w-36 h-36 relative rounded-xl overflow-hidden flex-shrink-0 bg-gray-50 border border-gray-200 shadow-sm self-center md:self-start group-hover:scale-105 transition-transform duration-300">
+                        <div className="w-48 h-48 relative rounded-xl overflow-hidden flex-shrink-0 bg-gray-50 border border-gray-200 shadow-sm self-center md:self-start group-hover:scale-105 transition-transform duration-300">
                           <img
                             src={`${HOST}/${imageAttachment.replace(/\\/g, "/")}`}
                             alt={job.title}

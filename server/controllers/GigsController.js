@@ -28,6 +28,14 @@ export const addGig = async (req, res, next) => {
         } = req.query;
         const prisma = new PrismaClient();
 
+        const freelancerProfile = await prisma.freelancerProfile.findUnique({
+          where: { userId: req.userId },
+        });
+
+        if (!freelancerProfile || freelancerProfile.verificationStatus !== "VERIFIED") {
+          return res.status(403).json({ error: "Only verified freelancers can create gigs. Please complete your profile and verify your identity first." });
+        }
+
         await prisma.gigs.create({
           data: {
             title,
@@ -179,15 +187,13 @@ export const editGig = async (req, res, next) => {
 export const searchGigs = async (req, res, next) => {
   try {
     const prisma = new PrismaClient();
-    const searchTerm = req.query.searchTerm;
-    const category = req.query.category;
+    const { searchTerm, category, minPrice, maxPrice, deliveryTime, sortBy } = req.query;
 
-    console.log("Search gigs - searchTerm:", searchTerm, "category:", category);
+    console.log("Search gigs params:", { searchTerm, category, minPrice, maxPrice, deliveryTime, sortBy });
 
     // Allow fetching all gigs if no filters provided
-    const gigs = await prisma.gigs.findMany(
-      createSearchQuery(searchTerm, category)
-    );
+    const query = createSearchQuery(searchTerm, category, minPrice, maxPrice, deliveryTime, sortBy);
+    const gigs = await prisma.gigs.findMany(query);
 
     console.log("Found gigs:", gigs.length);
     return res.status(200).json({ gigs });
@@ -197,7 +203,7 @@ export const searchGigs = async (req, res, next) => {
   }
 };
 
-const createSearchQuery = (searchTerm, category) => {
+const createSearchQuery = (searchTerm, category, minPrice, maxPrice, deliveryTime, sortBy) => {
   const query = {
     where: {},
     include: {
@@ -212,19 +218,91 @@ const createSearchQuery = (searchTerm, category) => {
 
   const conditions = [];
 
+  // Optimized Search: searches title, description, shortDesc, category for all query terms
   if (searchTerm && searchTerm.trim() && searchTerm !== "undefined") {
-    conditions.push({
-      title: { contains: searchTerm, mode: "insensitive" },
-    });
+    const cleanSearch = searchTerm.trim();
+    const words = cleanSearch.split(/\s+/).filter(Boolean);
+
+    const phraseMatch = {
+      OR: [
+        { title: { contains: cleanSearch, mode: "insensitive" } },
+        { description: { contains: cleanSearch, mode: "insensitive" } },
+        { shortDesc: { contains: cleanSearch, mode: "insensitive" } },
+        { category: { contains: cleanSearch, mode: "insensitive" } },
+      ],
+    };
+
+    if (words.length > 1) {
+      const wordConditions = words.map((word) => ({
+        OR: [
+          { title: { contains: word, mode: "insensitive" } },
+          { description: { contains: word, mode: "insensitive" } },
+          { shortDesc: { contains: word, mode: "insensitive" } },
+          { category: { contains: word, mode: "insensitive" } },
+        ],
+      }));
+
+      // Match the full phrase OR match all individual words
+      conditions.push({
+        OR: [
+          phraseMatch,
+          { AND: wordConditions },
+        ],
+      });
+    } else {
+      conditions.push(phraseMatch);
+    }
   }
-  if (category && category.trim() && category !== "undefined") {
+
+  // Category Filter
+  if (category && category.trim() && category !== "undefined" && category !== "all" && category !== "") {
     conditions.push({
       category: { contains: category, mode: "insensitive" },
     });
   }
 
+  // Price Budget Filters
+  if (minPrice !== undefined && minPrice !== null && minPrice !== "" && minPrice !== "undefined") {
+    const min = parseInt(minPrice);
+    if (!isNaN(min)) {
+      conditions.push({
+        price: { gte: min },
+      });
+    }
+  }
+
+  if (maxPrice !== undefined && maxPrice !== null && maxPrice !== "" && maxPrice !== "undefined") {
+    const max = parseInt(maxPrice);
+    if (!isNaN(max)) {
+      conditions.push({
+        price: { lte: max },
+      });
+    }
+  }
+
+  // Delivery Time Filter
+  if (deliveryTime !== undefined && deliveryTime !== null && deliveryTime !== "" && deliveryTime !== "undefined") {
+    const maxDays = parseInt(deliveryTime);
+    if (!isNaN(maxDays)) {
+      conditions.push({
+        deliveryTime: { lte: maxDays },
+      });
+    }
+  }
+
   if (conditions.length > 0) {
     query.where.AND = conditions;
+  }
+
+  // Database Level Sorting
+  if (sortBy && sortBy !== "undefined") {
+    if (sortBy === "price-asc") {
+      query.orderBy = { price: "asc" };
+    } else if (sortBy === "price-desc") {
+      query.orderBy = { price: "desc" };
+    } else if (sortBy === "newest") {
+      query.orderBy = { createdAt: "desc" };
+    }
   }
 
   return query;
@@ -287,6 +365,125 @@ export const addReview = async (req, res, next) => {
         .send("You need to purchase the gig in order to add review.");
     }
     return res.status(400).send("userId and gigId is required.");
+  } catch (err) {
+    console.log(err);
+    return res.status(500).send("Internal Server Error");
+  }
+};
+
+export const toggleFavorite = async (req, res, next) => {
+  try {
+    if (req.userId && req.params.gigId) {
+      const prisma = new PrismaClient();
+      const userId = parseInt(req.userId);
+      const gigId = parseInt(req.params.gigId);
+
+      if (isNaN(userId) || isNaN(gigId)) {
+        return res.status(400).send("Invalid userId or gigId.");
+      }
+
+      // Check if gig exists
+      const gig = await prisma.gigs.findUnique({
+        where: { id: gigId },
+      });
+      if (!gig) {
+        return res.status(404).send("Gig not found.");
+      }
+
+      // Check if already favorited
+      const existingFavorite = await prisma.favorite.findUnique({
+        where: {
+          userId_gigId: {
+            userId,
+            gigId,
+          },
+        },
+      });
+
+      if (existingFavorite) {
+        // Remove it
+        await prisma.favorite.delete({
+          where: {
+            userId_gigId: {
+              userId,
+              gigId,
+            },
+          },
+        });
+        return res.status(200).json({ favorited: false, message: "Removed from favorites." });
+      } else {
+        // Add it
+        await prisma.favorite.create({
+          data: {
+            userId,
+            gigId,
+          },
+        });
+        return res.status(200).json({ favorited: true, message: "Added to favorites." });
+      }
+    }
+    return res.status(400).send("userId and gigId are required.");
+  } catch (err) {
+    console.log(err);
+    return res.status(500).send("Internal Server Error");
+  }
+};
+
+export const getFavorites = async (req, res, next) => {
+  try {
+    if (req.userId) {
+      const prisma = new PrismaClient();
+      const userId = parseInt(req.userId);
+
+      if (isNaN(userId)) {
+        return res.status(400).send("Invalid userId.");
+      }
+
+      const favorites = await prisma.favorite.findMany({
+        where: { userId },
+        include: {
+          gig: {
+            include: {
+              reviews: {
+                include: {
+                  reviewer: true,
+                },
+              },
+              createdBy: true,
+            },
+          },
+        },
+      });
+
+      const gigs = favorites.map((fav) => fav.gig);
+      return res.status(200).json({ gigs });
+    }
+    return res.status(400).send("userId is required.");
+  } catch (err) {
+    console.log(err);
+    return res.status(500).send("Internal Server Error");
+  }
+};
+
+export const getFavoriteIds = async (req, res, next) => {
+  try {
+    if (req.userId) {
+      const prisma = new PrismaClient();
+      const userId = parseInt(req.userId);
+
+      if (isNaN(userId)) {
+        return res.status(400).send("Invalid userId.");
+      }
+
+      const favorites = await prisma.favorite.findMany({
+        where: { userId },
+        select: { gigId: true },
+      });
+
+      const favoriteIds = favorites.map((fav) => fav.gigId);
+      return res.status(200).json({ favoriteIds });
+    }
+    return res.status(400).send("userId is required.");
   } catch (err) {
     console.log(err);
     return res.status(500).send("Internal Server Error");

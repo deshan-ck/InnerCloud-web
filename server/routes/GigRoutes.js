@@ -7,6 +7,9 @@ import {
   getUserAuthGigs,
   searchGigs,
   addReview,
+  toggleFavorite,
+  getFavorites,
+  getFavoriteIds,
 } from "../controllers/GigsController.js";
 import multer from "multer";
 import { verifyToken } from "../middlewares/RoleMiddleware.js";
@@ -23,3 +26,6 @@ gigRoutes.get("/search-gigs", searchGigs);
 gigRoutes.post("/add-review", verifyToken, addReview);
 gigRoutes.get("/check-gig-order/:gigId", verifyToken, checkGigOrder);
 gigRoutes.post("/add-review/:gigId", verifyToken, addReview);
+gigRoutes.post("/toggle-favorite/:gigId", verifyToken, toggleFavorite);
+gigRoutes.get("/get-favorites", verifyToken, getFavorites);
+gigRoutes.get("/get-favorite-ids", verifyToken, getFavoriteIds);

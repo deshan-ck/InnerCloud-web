@@ -88,7 +88,7 @@ function UnreadMessages() {
                   </td>
                   <td className="px-6 py-4 ">
                     <Link
-                      href={`/seller/orders/messages/${message.orderId}`}
+                      href={message.orderId ? `/seller/orders/messages/${message.orderId}` : `/seller/orders/messages/${message.gigId}?buyerId=${message.senderId}`}
                       className="font-medium text-blue-600  hover:underline"
                     >
                       View

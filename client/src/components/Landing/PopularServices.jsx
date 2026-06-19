@@ -1,9 +1,12 @@
 import Image from "next/image";
 import { useRouter } from "next/router";
 import React from "react";
+import { useStateProvider } from "../../context/StateContext";
 
 function PopularServices() {
   const router = useRouter();
+  const [{ userInfo }] = useStateProvider();
+
   const popularServicesData = [
     { name: "Ai Artists", label: "Add talent to AI", image: "/service1.jpg" },
     { name: "Logo Design", label: "Build your brand", image: "/service2.jpg" },
@@ -45,15 +48,15 @@ function PopularServices() {
           return (
             <li
               key={name}
-              className="relative cursor-pointer h-80 w-full rounded-lg overflow-hidden"
-              onClick={() => router.push(`/search?q=${encodeURIComponent(name)}`)}
+              className={`relative h-80 w-full rounded-lg overflow-hidden ${userInfo ? "cursor-pointer" : ""}`}
+              onClick={() => userInfo && router.push(`/search?q=${encodeURIComponent(name)}`)}
             >
               <div className="absolute z-10 text-white left-5 top-4 drop-shadow-md">
                 <span>{label}</span>
                 <h6 className="font-extrabold text-2xl">{name}</h6>
               </div>
               <div className="h-full w-full relative">
-                <Image src={image} fill alt="service" className="object-cover hover:scale-105 transition-transform duration-300" />
+                <Image src={image} fill alt="service" className={`object-cover transition-transform duration-300 ${userInfo ? "hover:scale-105" : ""}`} />
               </div>
             </li>
           );

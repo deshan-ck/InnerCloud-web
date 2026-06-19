@@ -67,27 +67,29 @@ function DisputeModal({ orderId, onClose, onSuccess }) {
   };
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 overflow-y-auto">
-      <div className="bg-white rounded-lg p-6 max-w-2xl w-full mx-4 my-8">
-        <div className="flex justify-between items-center mb-4">
-          <h2 className="text-2xl font-bold">Create Dispute</h2>
+    <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center z-50 overflow-y-auto">
+      <div className="bg-white rounded-2xl p-6 max-w-xl w-full mx-4 my-8 shadow-xl border border-slate-100 transform transition-all duration-300">
+        <div className="flex justify-between items-center mb-4 border-b border-slate-100 pb-3">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">Create Dispute</h2>
+            <p className="text-xs text-slate-400 mt-0.5">Submit a formal request for platform review.</p>
+          </div>
           <button
             onClick={onClose}
-            className="text-gray-500 hover:text-gray-700 text-2xl"
+            className="text-slate-400 hover:text-slate-700 w-8 h-8 rounded-full hover:bg-slate-100 flex items-center justify-center transition"
           >
             ×
           </button>
         </div>
 
-        <div className="bg-yellow-50 border border-yellow-200 rounded p-4 mb-4">
-          <p className="text-sm text-yellow-800">
-            ⚠️ Disputes should only be created when you cannot resolve the issue directly with the freelancer.
-            Our team will review your case and work towards a fair resolution.
+        <div className="bg-amber-50/50 border border-amber-200 rounded-xl p-4 mb-4">
+          <p className="text-xs text-amber-800 font-semibold leading-relaxed">
+            ⚠️ Disputes should only be created when you cannot resolve the issue directly with the freelancer. Our team will review your case, communications, and files to work towards a fair resolution.
           </p>
         </div>
 
         {error && (
-          <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-4">
+          <div className="bg-rose-50 border border-rose-200 text-rose-700 px-4 py-3 rounded-xl mb-4 text-xs font-semibold">
             {error}
           </div>
         )}
@@ -95,13 +97,13 @@ function DisputeModal({ orderId, onClose, onSuccess }) {
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Category */}
           <div>
-            <label className="block text-sm font-medium mb-2">
+            <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
               Dispute Category *
             </label>
             <select
               value={formData.category}
               onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-              className="w-full border rounded px-3 py-2"
+              className="w-full border border-slate-200 rounded-xl px-4 py-2.5 text-sm focus:ring-4 focus:ring-blue-100 focus:border-blue-500 focus:outline-none transition-all bg-white"
               required
             >
               <option value="">Select a category</option>
@@ -115,14 +117,14 @@ function DisputeModal({ orderId, onClose, onSuccess }) {
 
           {/* Description */}
           <div>
-            <label className="block text-sm font-medium mb-2">
+            <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
               Detailed Description *
             </label>
             <textarea
               value={formData.description}
               onChange={(e) => setFormData({ ...formData, description: e.target.value })}
               rows={6}
-              className="w-full border rounded px-3 py-2"
+              className="w-full border border-slate-200 rounded-xl px-4 py-2.5 text-sm focus:ring-4 focus:ring-blue-100 focus:border-blue-500 focus:outline-none transition-all"
               placeholder="Please describe the issue in detail. Include relevant dates, communications, and what you expected vs what was delivered..."
               required
             />
@@ -130,28 +132,31 @@ function DisputeModal({ orderId, onClose, onSuccess }) {
 
           {/* Evidence Files */}
           <div>
-            <label className="block text-sm font-medium mb-2">
+            <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
               Evidence Files (Max 5 files, 10MB each)
             </label>
-            <input
-              type="file"
-              multiple
-              onChange={handleFileChange}
-              className="w-full border rounded px-3 py-2"
-              accept=".pdf,.doc,.docx,.txt,.png,.jpg,.jpeg,.zip"
-            />
-            <p className="text-xs text-gray-500 mt-1">
-              Upload screenshots, documents, or any evidence supporting your claim
-            </p>
+            <div className="relative border border-dashed border-slate-200 rounded-xl p-4 bg-slate-50/30 hover:bg-slate-50 transition flex flex-col items-center justify-center text-center cursor-pointer">
+              <span className="text-xl mb-1">📎</span>
+              <span className="text-xs font-bold text-slate-600">Click to upload files</span>
+              <span className="text-[9px] text-slate-400 mt-0.5">Supported formats: PDF, DOC, ZIP, PNG, JPG</span>
+              <input
+                type="file"
+                multiple
+                onChange={handleFileChange}
+                className="absolute inset-0 opacity-0 cursor-pointer"
+                accept=".pdf,.doc,.docx,.txt,.png,.jpg,.jpeg,.zip"
+              />
+            </div>
+            
             {evidenceFiles.length > 0 && (
-              <div className="mt-2 space-y-1">
+              <div className="mt-3 space-y-1.5">
                 {evidenceFiles.map((file, index) => (
-                  <div key={index} className="flex items-center justify-between bg-gray-50 px-3 py-2 rounded">
-                    <span className="text-sm">{file.name}</span>
+                  <div key={index} className="flex items-center justify-between bg-slate-50 border border-slate-100 px-3 py-2 rounded-lg text-xs font-medium text-slate-650">
+                    <span className="truncate max-w-xs">📄 {file.name}</span>
                     <button
                       type="button"
                       onClick={() => removeFile(index)}
-                      className="text-red-500 hover:text-red-700"
+                      className="text-rose-600 hover:text-rose-800 font-bold"
                     >
                       Remove
                     </button>
@@ -162,18 +167,18 @@ function DisputeModal({ orderId, onClose, onSuccess }) {
           </div>
 
           {/* Buttons */}
-          <div className="flex gap-2">
+          <div className="flex gap-3 pt-2">
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 bg-gray-200 text-gray-700 py-3 rounded hover:bg-gray-300"
+              className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 py-3 rounded-xl text-xs font-bold transition"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={loading}
-              className="flex-1 bg-red-600 text-white py-3 rounded hover:bg-red-700 disabled:opacity-50"
+              className="flex-1 bg-rose-600 hover:bg-rose-700 text-white py-3 rounded-xl text-xs font-bold transition disabled:bg-rose-350 shadow-sm"
             >
               {loading ? "Creating..." : "Create Dispute"}
             </button>

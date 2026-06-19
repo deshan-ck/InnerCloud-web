@@ -47,13 +47,15 @@ function AppContent({ Component, pageProps }) {
     if (
       router.pathname.includes("/seller") ||
       router.pathname.includes("/buyer") ||
-      router.pathname.includes("/admin")
+      (router.pathname.includes("/admin") && router.pathname !== "/admin")
     ) {
       if (!cookies.jwt) {
         router.push("/");
       }
     }
   }, [cookies, router]);
+
+  const isAdminRoute = router.pathname.startsWith("/admin");
 
   return (
     <>
@@ -62,15 +64,15 @@ function AppContent({ Component, pageProps }) {
         <title>InnerCloud</title>
       </Head>
       <div className="relative flex flex-col h-screen justify-between">
-        <Navbar />
+        {!isAdminRoute && <Navbar />}
         <div
           className={`${
-            router.pathname !== "/" || userInfo ? "mt-28" : ""
+            !isAdminRoute && (router.pathname !== "/" || userInfo) ? "mt-28" : ""
           } mb-auto w-full mx-auto`}
         >
           <Component {...pageProps} />
         </div>
-        <Footer />
+        {!isAdminRoute && <Footer />}
       </div>
       {(showLoginModal || showSignupModal) && (
         <AuthWrapper type={showLoginModal ? "login" : "signup"} />

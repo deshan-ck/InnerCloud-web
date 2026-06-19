@@ -1,8 +1,7 @@
 import { PrismaClient } from "@prisma/client";
 const prisma = new PrismaClient();
 
-// AI-based shortlisting algorithm (simplified version)
-// In production, this would integrate with actual AI/ML models
+// AI-based shortlisting algorithm incorporating ratings, reviews, response time and skills matching
 export const calculateFreelancerMatch = (freelancer, jobRequest) => {
   let matchScore = 0;
   const explanations = {
@@ -16,8 +15,8 @@ export const calculateFreelancerMatch = (freelancer, jobRequest) => {
     overallExplanation: ""
   };
 
-  // Skills matching (40 points)
-  const freelancerSkills = freelancer.skills || [];
+  // 1. Skills matching (30 points)
+  const freelancerSkills = freelancer.skills || freelancer.freelancerProfile?.skills || [];
   const requiredSkills = jobRequest.requiredSkills || [];
   const matchingSkills = requiredSkills.filter(skill => 
     freelancerSkills.some(fs => fs.toLowerCase().includes(skill.toLowerCase()))
@@ -25,35 +24,49 @@ export const calculateFreelancerMatch = (freelancer, jobRequest) => {
   const skillMatchPercentage = requiredSkills.length > 0 
     ? (matchingSkills.length / requiredSkills.length) * 100 
     : 0;
-  matchScore += (skillMatchPercentage * 0.4);
+  matchScore += (skillMatchPercentage * 0.3);
   explanations.skillsMatch = matchingSkills;
 
-  // Rating score (25 points)
-  const avgRating = freelancer._avg?.rating || 0;
-  matchScore += (avgRating / 5) * 25;
+  // 2. Rating score (30 points)
+  const avgRating = freelancer.freelancerProfile?.averageRating || freelancer._avg?.rating || 0;
+  matchScore += (avgRating / 5) * 30;
   explanations.ratingScore = avgRating;
 
-  // Completion rate (20 points)
-  const totalOrders = freelancer._count?.gigs || 0;
-  const completedOrders = totalOrders; // Simplified
-  const completionRate = totalOrders > 0 ? (completedOrders / totalOrders) * 100 : 0;
-  matchScore += (completionRate / 100) * 20;
-  explanations.completionRate = completionRate;
+  // 3. Reviews count (20 points)
+  const reviewsCount = freelancer._count?.reviews || freelancer.reviews?.length || 0;
+  const reviewsScore = Math.min(reviewsCount / 10, 1) * 20;
+  matchScore += reviewsScore;
+  explanations.completionRate = freelancer.freelancerProfile?.completedOrders || freelancer._count?.gigs || 0;
 
-  // Experience match (15 points)
-  if (freelancer.description) {
-    matchScore += 15;
-    explanations.experienceMatch = `${totalOrders} projects completed with relevant experience`;
+  // 4. Response Time (20 points)
+  const responseTime = freelancer.freelancerProfile?.responseTime;
+  let responseTimePoints = 10; // Default fallback points for N/A
+  if (responseTime !== undefined && responseTime !== null) {
+    explanations.responseTime = `${responseTime} hr${responseTime !== 1 ? 's' : ''}`;
+    if (responseTime <= 2) {
+      responseTimePoints = 20;
+    } else if (responseTime <= 24) {
+      responseTimePoints = Math.round(((24 - responseTime) / 22) * 20);
+    } else {
+      responseTimePoints = 0;
+    }
+  } else {
+    explanations.responseTime = "N/A";
   }
+  matchScore += responseTimePoints;
+
+  // Experience match
+  const totalOrders = freelancer.freelancerProfile?.completedOrders || freelancer._count?.gigs || 0;
+  explanations.experienceMatch = `${totalOrders} orders completed with ${reviewsCount} reviews`;
 
   // Price competitiveness
-  const freelancerAvgPrice = freelancer.avgPrice || jobRequest.budgetMin;
+  const freelancerAvgPrice = freelancer.avgPrice || freelancer.freelancerProfile?.hourlyRate || jobRequest.budgetMin;
   if (freelancerAvgPrice >= jobRequest.budgetMin && freelancerAvgPrice <= jobRequest.budgetMax) {
-    explanations.priceCompetitiveness = `Budget-friendly: $${freelancerAvgPrice} within your range`;
+    explanations.priceCompetitiveness = `Budget-friendly: LKR ${freelancerAvgPrice} within your range`;
   } else if (freelancerAvgPrice < jobRequest.budgetMin) {
-    explanations.priceCompetitiveness = `Economical: $${freelancerAvgPrice} below your minimum budget`;
+    explanations.priceCompetitiveness = `Economical: LKR ${freelancerAvgPrice} below your minimum budget`;
   } else {
-    explanations.priceCompetitiveness = `Premium: $${freelancerAvgPrice} (may offer higher quality)`;
+    explanations.priceCompetitiveness = `Premium: LKR ${freelancerAvgPrice} (may offer higher quality)`;
   }
 
   // Portfolio quality
@@ -63,7 +76,7 @@ export const calculateFreelancerMatch = (freelancer, jobRequest) => {
     : `Growing portfolio with ${portfolioItems} projects`;
 
   // Overall explanation
-  explanations.overallExplanation = `This freelancer matches ${Math.round(skillMatchPercentage)}% of required skills (${matchingSkills.length}/${requiredSkills.length}), has a ${avgRating.toFixed(1)}/5.0 rating, and ${Math.round(completionRate)}% completion rate. ${explanations.priceCompetitiveness}`;
+  explanations.overallExplanation = `Matched ${Math.round(skillMatchPercentage)}% of required skills. Has a rating of ${avgRating.toFixed(1)}/5.0 with ${reviewsCount} reviews. Response time: ${explanations.responseTime}.`;
 
   return { matchScore, ...explanations };
 };
@@ -104,6 +117,7 @@ export const generateShortlist = async (req, res) => {
             rating: true,
           }
         },
+        freelancerProfile: true,
         _count: {
           select: {
             gigs: true,
@@ -186,7 +200,7 @@ export const generateShortlist = async (req, res) => {
   }
 };
 
-// Get shortlisted freelancers
+// Get shortlisted freelancers (enriched and dynamically sorted/re-ranked by matchScore if they are manual applicants)
 export const getShortlist = async (req, res) => {
   try {
     const { id } = req.params; // job request id
@@ -204,52 +218,110 @@ export const getShortlist = async (req, res) => {
       return res.status(403).json({ error: "Access denied" });
     }
 
+    // Fetch current shortlist items
     const shortlist = await prisma.shortlist.findMany({
       where: { jobRequestId: parseInt(id) },
-      orderBy: { rank: "asc" },
     });
 
-    // Fetch freelancer details for each shortlisted entry
-    const enrichedShortlist = await Promise.all(
-      shortlist.map(async (item) => {
-        const freelancer = await prisma.user.findUnique({
-          where: { id: item.freelancerId },
-          select: {
-            id: true,
-            fullName: true,
-            username: true,
-            description: true,
-            profileImage: true,
-            _count: {
-              select: {
-                gigs: true,
-                reviews: true,
+    let enrichedShortlist = [];
+    if (shortlist.length > 0) {
+      const scoredItems = await Promise.all(
+        shortlist.map(async (item) => {
+          const freelancer = await prisma.user.findUnique({
+            where: { id: item.freelancerId },
+            select: {
+              id: true,
+              fullName: true,
+              username: true,
+              description: true,
+              profileImage: true,
+              freelancerProfile: true,
+              _count: {
+                select: {
+                  gigs: true,
+                  reviews: true,
+                }
+              },
+              reviews: {
+                select: {
+                  rating: true,
+                }
+              },
+              gigs: {
+                take: 3,
+                orderBy: { createdAt: "desc" },
+                select: {
+                  id: true,
+                  title: true,
+                  images: true,
+                  price: true,
+                }
               }
             },
-            reviews: {
-              select: {
-                rating: true,
-              }
-            },
-            gigs: {
-              take: 3,
-              orderBy: { createdAt: "desc" },
-              select: {
-                id: true,
-                title: true,
-                images: true,
-                price: true,
-              }
-            }
-          },
-        });
+          });
 
+          const skills = freelancer?.description?.split(/[,\s]+/).filter(Boolean) || [];
+          const avgPrice = freelancer?.gigs.length > 0 
+            ? freelancer.gigs.reduce((sum, g) => sum + g.price, 0) / freelancer.gigs.length 
+            : 0;
+          
+          const _avg = {
+            rating: freelancer?.reviews.length > 0
+              ? freelancer.reviews.reduce((sum, r) => sum + r.rating, 0) / freelancer.reviews.length
+              : 0
+          };
+
+          const matchData = calculateFreelancerMatch(
+            { ...freelancer, skills, avgPrice, _avg },
+            jobRequest
+          );
+
+          return {
+            ...item,
+            ...matchData,
+            freelancer,
+          };
+        })
+      );
+
+      // Sort by match score descending
+      scoredItems.sort((a, b) => b.matchScore - a.matchScore);
+
+      // Update ranks in the database
+      await Promise.all(
+        scoredItems.map((item, idx) =>
+          prisma.shortlist.update({
+            where: { id: item.id },
+            data: {
+              rank: idx + 1,
+              matchScore: item.matchScore,
+              skillsMatch: item.skillsMatch,
+              experienceMatch: item.experienceMatch,
+              ratingScore: item.ratingScore,
+              completionRate: item.completionRate,
+              responseTime: item.responseTime,
+              priceCompetitiveness: item.priceCompetitiveness,
+              portfolioQuality: item.portfolioQuality,
+              overallExplanation: item.overallExplanation,
+            }
+          })
+        )
+      );
+
+      // Fetch the updated shortlist ordered by rank asc
+      const updatedShortlist = await prisma.shortlist.findMany({
+        where: { jobRequestId: parseInt(id) },
+        orderBy: { rank: "asc" },
+      });
+
+      enrichedShortlist = updatedShortlist.map(item => {
+        const matchingScoredItem = scoredItems.find(si => si.freelancerId === item.freelancerId);
         return {
           ...item,
-          freelancer,
+          freelancer: matchingScoredItem?.freelancer,
         };
-      })
-    );
+      });
+    }
 
     res.json({ shortlist: enrichedShortlist });
   } catch (error) {
@@ -345,6 +417,7 @@ export const compareFreelancers = async (req, res) => {
             fullName: true,
             username: true,
             profileImage: true,
+            freelancerProfile: true,
             _count: {
               select: { gigs: true, reviews: true }
             },

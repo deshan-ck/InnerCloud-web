@@ -17,6 +17,9 @@ import {
   respondToRevision,
   getFreelancerOrders,
   getDeliveryFiles,
+  submitRequirements,
+  extendReviewTime,
+  startWork,
 } from "../controllers/OrderManagementController.js";
 import { verifyToken } from "../middlewares/AuthMiddleware.js";
 
@@ -46,6 +49,12 @@ orderManagementRoutes.get("/:id/revisions", verifyToken, getRevisions);
 // Accept delivery (buyer)
 orderManagementRoutes.post("/:id/accept", verifyToken, acceptDelivery);
 
+// Submit requirements (buyer) - uses uploadOrderFiles for attachment uploads
+orderManagementRoutes.post("/:id/submit-requirements", verifyToken, uploadOrderFiles, submitRequirements);
+
+// Extend review time (buyer)
+orderManagementRoutes.post("/:id/extend-review-time", verifyToken, extendReviewTime);
+
 // Update order status (freelancer)
 orderManagementRoutes.patch("/:id/status", verifyToken, updateOrderStatus);
 
@@ -56,6 +65,9 @@ orderManagementRoutes.post("/:id/accept-order", verifyToken, acceptOrder);
 
 // Reject order (freelancer)
 orderManagementRoutes.post("/:id/reject-order", verifyToken, rejectOrder);
+
+// Start working on order (freelancer)
+orderManagementRoutes.post("/:id/start-work", verifyToken, startWork);
 
 // Upload delivery (freelancer)
 orderManagementRoutes.post("/:id/delivery", verifyToken, uploadDeliveryFiles, uploadDelivery);

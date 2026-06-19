@@ -1,0 +1,42 @@
+{
+  "timestamp": "2026-06-16T21:29:29.871Z",
+  "method": "GET",
+  "path": "/31/files",
+  "cookies": {
+    "__stripe_mid": "1c9b35a6-d1f0-4268-b2df-544cc3967ec99417fe",
+    "jwt": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJlbWFpbCI6ImRlc2hhbjFAZ21haWwuY29tIiwidXNlcklkIjo4LCJyb2xlIjoiQlVZRVIiLCJpYXQiOjE3ODE1MDEzMjAsImV4cCI6MTc4MTc2MDUyMH0.myrEWUbV62SQEIJZpSht23c3LKfKIk1VvXZvNqRseFU",
+    "__stripe_sid": "0379d5f1-17d4-4f3a-9d63-c2b4ee489194674933"
+  },
+  "userId": 8,
+  "statusCode": 200,
+  "response": "{\"files\":[]}"
+}
+---
+{
+  "timestamp": "2026-06-16T21:29:29.883Z",
+  "method": "GET",
+  "path": "/31/details",
+  "cookies": {
+    "__stripe_mid": "1c9b35a6-d1f0-4268-b2df-544cc3967ec99417fe",
+    "jwt": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJlbWFpbCI6ImRlc2hhbjFAZ21haWwuY29tIiwidXNlcklkIjo4LCJyb2xlIjoiQlVZRVIiLCJpYXQiOjE3ODE1MDEzMjAsImV4cCI6MTc4MTc2MDUyMH0.myrEWUbV62SQEIJZpSht23c3LKfKIk1VvXZvNqRseFU",
+    "__stripe_sid": "0379d5f1-17d4-4f3a-9d63-c2b4ee489194674933"
+  },
+  "userId": 8,
+  "statusCode": 200,
+  "response": "{\"order\":{\"id\":31,\"createdAt\":\"2026-06-16T21:20:59.915Z\",\"buyerId\":8,\"paymentIntent\":\"pi_3Tj4PnGc9EcLzRLB1dJtdG4C\",\"isCompleted\":true,\"gigId\":1,\"price\":1500,\"status\":\"PENDING\",\"freelancerId\":null,\"deliveredAt\":null,\"acceptedAt\":null,\"cancelledAt\":null,\"cancellationReason\":null,\"requirementsText\":null,\"requirementsSubmittedAt\":null,\"reviewExtendedUntil\":null,\"buyer\":{\"id\":8,\"fullName\":\"Chamidu Karunarathna\",\"username\":\"deshan-buyer\",\"email\":\"deshan1@gmail.com\",\"profileImage\":\"uploads/profiles/1780251188471IMG_8294.JPG\"},\"gig\":{\"id\":1,\"title\":\"I will do Graphic design\",\"description\":\"I am a creative Graphic Designer with experience in designing professional, eye-catching, and brand-focused visuals for businesses, events, and social media. I create designs that are clean, modern, and customized according to your brand style and requirements.\\n\\nI can design:\\n\\nSocial media posts and stories\\nFlyers, posters, and banners\\nBusiness cards and stationery\\nMenus and price lists\\nInvitations a"
+}
+---
+{
+  "timestamp": "2026-06-16T21:29:29.886Z",
+  "method": "GET",
+  "path": "/31/revisions",
+  "cookies": {
+    "__stripe_mid": "1c9b35a6-d1f0-4268-b2df-544cc3967ec99417fe",
+    "jwt": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJlbWFpbCI6ImRlc2hhbjFAZ21haWwuY29tIiwidXNlcklkIjo4LCJyb2xlIjoiQlVZRVIiLCJpYXQiOjE3ODE1MDEzMjAsImV4cCI6MTc4MTc2MDUyMH0.myrEWUbV62SQEIJZpSht23c3LKfKIk1VvXZvNqRseFU",
+    "__stripe_sid": "0379d5f1-17d4-4f3a-9d63-c2b4ee489194674933"
+  },
+  "userId": 8,
+  "statusCode": 200,
+  "response": "{\"revisions\":[]}"
+}
+---
